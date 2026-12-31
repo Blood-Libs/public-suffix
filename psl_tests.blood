@@ -1,0 +1,1082 @@
+/// Comprehensive Mozilla Public Suffix List specification tests, upstream `publicsuffix 2.3.0`
+/// parity tests, RFC 3492 Punycode vectors, ICANN vs Private section isolation, and RFC 6265 §5.3
+/// cookie-domain / same-site tests.
+namespace public_suffix
+
+/// Representative PSL excerpt containing every rule exercised by the official Mozilla PSL
+/// `tests/tests.txt` suite plus `publicsuffix 2.3.0` `tests/list.rs` and Private/AWS rules.
+const OFFICIAL_TEST_PSL: str = """
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// ===BEGIN ICANN DOMAINS===
+
+ac
+biz
+com
+cn
+com.cn
+公司.cn
+中国
+jp
+ac.jp
+co.jp
+ne.jp
+kyoto.jp
+ide.kyoto.jp
+*.kawasaki.jp
+!city.kawasaki.jp
+*.kobe.jp
+!city.kobe.jp
+*.yokohama.jp
+!city.yokohama.jp
+*.ck
+!www.ck
+*.mm
+sh
+uk
+co.uk
+org.uk
+*.sch.uk
+us
+ak.us
+k12.ak.us
+br
+com.br
+gov.br
+*.nom.br
+io
+dev
+app
+org
+net
+de
+bücher.de
+münchen.de
+
+// ===END ICANN DOMAINS===
+
+// ===BEGIN PRIVATE DOMAINS===
+
+uk.com
+github.io
+pages.dev
+workers.dev
+r2.dev
+netlify.app
+vercel.app
+eu.platform.sh
+us.platform.sh
+*.platformsh.site
+*.compute.amazonaws.com
+s3.amazonaws.com
+*.s3.amazonaws.com
+blogspot.com
+herokuapp.com
+cloudfront.net
+
+// ===END PRIVATE DOMAINS===
+"""
+
+priv fn check_public_suffix(list: List, input: [u8], expected_domain: Option<str>) {
+    let got_dom: Option<Domain> = list.domain(input)
+    match expected_domain {
+        .None => {
+            assert got_dom.is_none()
+        },
+        .Some(exp) => {
+            let .Some(d) = got_dom else {
+                assert false
+                return
+            }
+            assert d.eq_ci(exp)
+            let .Some(s) = list.suffix(input) else {
+                assert false
+                return
+            }
+            assert d.suffix().eq_bytes(s.as_bytes())
+        },
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 1. Official Mozilla PSL `checkPublicSuffix` test vectors (`tests/tests.txt`)
+// ---------------------------------------------------------------------------
+
+test "mozilla_psl_null_and_leading_dot" {
+    let list: List = List.parse_str(OFFICIAL_TEST_PSL)?
+    check_public_suffix(list, "", .None)
+    check_public_suffix(list, ".", .None)
+    check_public_suffix(list, ".com", .None)
+    check_public_suffix(list, ".example", .None)
+    check_public_suffix(list, ".example.com", .None)
+    check_public_suffix(list, ".example.example", .None)
+    assert list.suffix("").is_none()
+    assert list.suffix(".").is_none()
+    assert list.suffix(".com").is_none()
+    assert list.suffix("a..b").is_none()
+    assert list.suffix("example..com").is_none()
+    assert list.suffix("example.com..").is_none()
+}
+
+test "mozilla_psl_mixed_case_preserves_input_slice" {
+    let list: List = List.parse_str(OFFICIAL_TEST_PSL)?
+    check_public_suffix(list, "COM", .None)
+    check_public_suffix(list, "example.COM", .Some("example.com"))
+    check_public_suffix(list, "WwW.example.COM", .Some("example.com"))
+
+    let .Some(d) = list.domain("WwW.Example.CO.UK") else {
+        assert false
+        return
+    }
+    assert bytes_eq(d.as_bytes(), "Example.CO.UK")
+    assert bytes_eq(d.suffix().as_bytes(), "CO.UK")
+    assert bytes_eq(d.root_label(), "Example")
+    assert d.is_icann()
+    assert d.is_known()
+}
+
+test "mozilla_psl_unlisted_tld_implicit_wildcard" {
+    let list: List = List.parse_str(OFFICIAL_TEST_PSL)?
+    check_public_suffix(list, "example", .None)
+    check_public_suffix(list, "example.example", .Some("example.example"))
+    check_public_suffix(list, "b.example.example", .Some("example.example"))
+    check_public_suffix(list, "a.b.example.example", .Some("example.example"))
+
+    let .Some(s) = list.suffix("a.b.example.example") else {
+        assert false
+        return
+    }
+    assert bytes_eq(s.as_bytes(), "example")
+    assert !s.is_known()
+    assert s.typ() == .None
+    assert !s.is_icann()
+    assert !s.is_private()
+}
+
+test "mozilla_psl_single_rule_and_two_level_tlds" {
+    let list: List = List.parse_str(OFFICIAL_TEST_PSL)?
+    check_public_suffix(list, "biz", .None)
+    check_public_suffix(list, "domain.biz", .Some("domain.biz"))
+    check_public_suffix(list, "b.domain.biz", .Some("domain.biz"))
+    check_public_suffix(list, "a.b.domain.biz", .Some("domain.biz"))
+
+    check_public_suffix(list, "com", .None)
+    check_public_suffix(list, "example.com", .Some("example.com"))
+    check_public_suffix(list, "b.example.com", .Some("example.com"))
+    check_public_suffix(list, "a.b.example.com", .Some("example.com"))
+    check_public_suffix(list, "uk.com", .None)
+    check_public_suffix(list, "example.uk.com", .Some("example.uk.com"))
+    check_public_suffix(list, "b.example.uk.com", .Some("example.uk.com"))
+    check_public_suffix(list, "a.b.example.uk.com", .Some("example.uk.com"))
+    check_public_suffix(list, "test.ac", .Some("test.ac"))
+}
+
+test "mozilla_psl_single_wildcard_tld_mm" {
+    let list: List = List.parse_str(OFFICIAL_TEST_PSL)?
+    check_public_suffix(list, "mm", .None)
+    check_public_suffix(list, "c.mm", .None)
+    check_public_suffix(list, "b.c.mm", .Some("b.c.mm"))
+    check_public_suffix(list, "a.b.c.mm", .Some("b.c.mm"))
+
+    let .Some(s_mm) = list.suffix("mm") else {
+        assert false
+        return
+    }
+    assert bytes_eq(s_mm.as_bytes(), "mm")
+    assert !s_mm.is_known()
+
+    let .Some(s_cmm) = list.suffix("c.mm") else {
+        assert false
+        return
+    }
+    assert bytes_eq(s_cmm.as_bytes(), "c.mm")
+    assert s_cmm.is_icann()
+}
+
+test "mozilla_psl_complex_jp_rules" {
+    let list: List = List.parse_str(OFFICIAL_TEST_PSL)?
+    check_public_suffix(list, "jp", .None)
+    check_public_suffix(list, "test.jp", .Some("test.jp"))
+    check_public_suffix(list, "www.test.jp", .Some("test.jp"))
+    check_public_suffix(list, "ac.jp", .None)
+    check_public_suffix(list, "test.ac.jp", .Some("test.ac.jp"))
+    check_public_suffix(list, "www.test.ac.jp", .Some("test.ac.jp"))
+    check_public_suffix(list, "kyoto.jp", .None)
+    check_public_suffix(list, "test.kyoto.jp", .Some("test.kyoto.jp"))
+    check_public_suffix(list, "ide.kyoto.jp", .None)
+    check_public_suffix(list, "b.ide.kyoto.jp", .Some("b.ide.kyoto.jp"))
+    check_public_suffix(list, "a.b.ide.kyoto.jp", .Some("b.ide.kyoto.jp"))
+    check_public_suffix(list, "c.kobe.jp", .None)
+    check_public_suffix(list, "b.c.kobe.jp", .Some("b.c.kobe.jp"))
+    check_public_suffix(list, "a.b.c.kobe.jp", .Some("b.c.kobe.jp"))
+    check_public_suffix(list, "city.kobe.jp", .Some("city.kobe.jp"))
+    check_public_suffix(list, "www.city.kobe.jp", .Some("city.kobe.jp"))
+}
+
+test "mozilla_psl_wildcard_and_exception_ck" {
+    let list: List = List.parse_str(OFFICIAL_TEST_PSL)?
+    check_public_suffix(list, "ck", .None)
+    check_public_suffix(list, "test.ck", .None)
+    check_public_suffix(list, "b.test.ck", .Some("b.test.ck"))
+    check_public_suffix(list, "a.b.test.ck", .Some("b.test.ck"))
+    check_public_suffix(list, "www.ck", .Some("www.ck"))
+    check_public_suffix(list, "www.www.ck", .Some("www.ck"))
+
+    let .Some(s_exc) = list.suffix("www.ck") else {
+        assert false
+        return
+    }
+    assert bytes_eq(s_exc.as_bytes(), "ck")
+    assert s_exc.is_icann()
+    assert s_exc.is_known()
+}
+
+test "mozilla_psl_us_k12_deep_labels" {
+    let list: List = List.parse_str(OFFICIAL_TEST_PSL)?
+    check_public_suffix(list, "us", .None)
+    check_public_suffix(list, "test.us", .Some("test.us"))
+    check_public_suffix(list, "www.test.us", .Some("test.us"))
+    check_public_suffix(list, "ak.us", .None)
+    check_public_suffix(list, "test.ak.us", .Some("test.ak.us"))
+    check_public_suffix(list, "www.test.ak.us", .Some("test.ak.us"))
+    check_public_suffix(list, "k12.ak.us", .None)
+    check_public_suffix(list, "test.k12.ak.us", .Some("test.k12.ak.us"))
+    check_public_suffix(list, "www.test.k12.ak.us", .Some("test.k12.ak.us"))
+}
+
+test "mozilla_psl_idn_utf8_and_punycode_vectors" {
+    let list: List = List.parse_with_punycode(OFFICIAL_TEST_PSL)?
+    check_public_suffix(list, "食狮.com.cn", .Some("食狮.com.cn"))
+    check_public_suffix(list, "食狮.公司.cn", .Some("食狮.公司.cn"))
+    check_public_suffix(list, "www.食狮.公司.cn", .Some("食狮.公司.cn"))
+    check_public_suffix(list, "shishi.公司.cn", .Some("shishi.公司.cn"))
+    check_public_suffix(list, "公司.cn", .None)
+    check_public_suffix(list, "食狮.中国", .Some("食狮.中国"))
+    check_public_suffix(list, "www.食狮.中国", .Some("食狮.中国"))
+    check_public_suffix(list, "shishi.中国", .Some("shishi.中国"))
+    check_public_suffix(list, "中国", .None)
+
+    check_public_suffix(list, "xn--85x722f.com.cn", .Some("xn--85x722f.com.cn"))
+    check_public_suffix(list, "xn--85x722f.xn--55qx5d.cn", .Some("xn--85x722f.xn--55qx5d.cn"))
+    check_public_suffix(list, "www.xn--85x722f.xn--55qx5d.cn", .Some("xn--85x722f.xn--55qx5d.cn"))
+    check_public_suffix(list, "shishi.xn--55qx5d.cn", .Some("shishi.xn--55qx5d.cn"))
+    check_public_suffix(list, "xn--55qx5d.cn", .None)
+    check_public_suffix(list, "xn--85x722f.xn--fiqs8s", .Some("xn--85x722f.xn--fiqs8s"))
+    check_public_suffix(list, "www.xn--85x722f.xn--fiqs8s", .Some("xn--85x722f.xn--fiqs8s"))
+    check_public_suffix(list, "shishi.xn--fiqs8s", .Some("shishi.xn--fiqs8s"))
+    check_public_suffix(list, "xn--fiqs8s", .None)
+
+    let .Some(s_idn) = list.suffix("www.xn--85x722f.xn--55qx5d.cn") else {
+        assert false
+        return
+    }
+    assert bytes_eq(s_idn.as_bytes(), "xn--55qx5d.cn")
+    assert s_idn.is_icann()
+    assert s_idn.is_known()
+}
+
+test "mozilla_psl_latin1_idn_and_punycode_lookup" {
+    let list: List = List.parse_with_punycode(OFFICIAL_TEST_PSL)?
+    let .Some(d1) = list.domain("shop.bücher.de") else { assert false; return }
+    assert bytes_eq(d1.as_bytes(), "shop.bücher.de")
+    assert bytes_eq(d1.suffix().as_bytes(), "bücher.de")
+
+    let .Some(d2) = list.domain("shop.xn--bcher-kva.de") else { assert false; return }
+    assert bytes_eq(d2.as_bytes(), "shop.xn--bcher-kva.de")
+    assert bytes_eq(d2.suffix().as_bytes(), "xn--bcher-kva.de")
+
+    let .Some(d3) = list.domain("portal.xn--mnchen-3ya.de") else { assert false; return }
+    assert bytes_eq(d3.suffix().as_bytes(), "xn--mnchen-3ya.de")
+}
+
+// ---------------------------------------------------------------------------
+// 2. Upstream `publicsuffix 2.3.0` `tests/list.rs` and `src/lib.rs` parity
+// ---------------------------------------------------------------------------
+
+test "upstream_list_rs_suffix_and_type_parity" {
+    let list: List = List.parse_with_punycode(OFFICIAL_TEST_PSL)?
+
+    let .Some(s1) = list.suffix("yokohama.jp") else { assert false; return }
+    assert bytes_eq(s1.as_bytes(), "jp")
+    assert s1.is_known() && s1.typ() == .Some(.Icann)
+
+    let .Some(s2) = list.suffix("kobe.jp") else { assert false; return }
+    assert bytes_eq(s2.as_bytes(), "jp")
+    assert s2.is_known() && s2.typ() == .Some(.Icann)
+
+    let .Some(s3) = list.suffix("foo.bar.platformsh.Site") else { assert false; return }
+    assert bytes_eq(s3.as_bytes(), "bar.platformsh.Site")
+    assert s3.is_known() && s3.typ() == .Some(.Private)
+
+    let .Some(s4) = list.suffix("bar.platformsh.site") else { assert false; return }
+    assert bytes_eq(s4.as_bytes(), "bar.platformsh.site")
+    assert s4.is_private()
+
+    let .Some(s5) = list.suffix("platform.sh") else { assert false; return }
+    assert bytes_eq(s5.as_bytes(), "sh")
+    assert s5.is_icann()
+
+    let .Some(s6) = list.suffix("sh") else { assert false; return }
+    assert bytes_eq(s6.as_bytes(), "sh")
+    assert s6.is_icann()
+
+    let .Some(s7) = list.suffix("example.com.") else { assert false; return }
+    assert bytes_eq(s7.as_bytes(), "com.")
+    assert s7.is_fqdn()
+    assert bytes_eq(s7.trim().as_bytes(), "com")
+    assert !s7.trim().is_fqdn()
+    assert s7.eq_bytes("com")
+    assert s7.eq_bytes("com.")
+
+    let .Some(s8) = list.suffix("_tcp.example.com.") else { assert false; return }
+    assert bytes_eq(s8.as_bytes(), "com.")
+    assert s8.is_icann()
+
+    let .Some(s9) = list.suffix("a.b.example.uk.com") else { assert false; return }
+    assert bytes_eq(s9.as_bytes(), "uk.com")
+    assert s9.is_private()
+
+    let .Some(s10) = list.suffix("th-tyo.access.aseinet.ne.jp") else { assert false; return }
+    assert bytes_eq(s10.as_bytes(), "ne.jp")
+    assert s10.is_icann()
+
+    let .Some(s11) = list.suffix("airbroadband.co.z") else { assert false; return }
+    assert bytes_eq(s11.as_bytes(), "z")
+    assert !s11.is_known() && s11.typ() == .None
+
+    let .Some(s12) = list.suffix("example.gafregsrse") else { assert false; return }
+    assert bytes_eq(s12.as_bytes(), "gafregsrse")
+    assert !s12.is_known() && s12.typ() == .None
+
+    let .Some(s_dot) = list.suffix_raw(".") else { assert false; return }
+    assert bytes_eq(s_dot.as_bytes(), ".")
+    assert s_dot.is_fqdn()
+    assert !s_dot.is_known()
+    assert list.domain_raw(".").is_none()
+}
+
+test "upstream_unit_tests_minimal_list" {
+    let minimal: str = "\n        // BEGIN ICANN DOMAINS\n        com.uk\n        "
+    let list: List = List.parse_str(minimal)?
+    assert !list.is_empty()
+
+    let info_loc: SuffixInfo = list.find_info("localhost")
+    assert info_loc == SuffixInfo { len: 9u64, section: .None }
+    assert !info_loc.is_known()
+
+    let info_uk: SuffixInfo = list.find_info("uk")
+    assert info_uk == SuffixInfo { len: 2u64, section: .None }
+
+    let info_com_uk: SuffixInfo = list.find_info("com.uk")
+    assert info_com_uk == SuffixInfo { len: 6u64, section: .Some(.Icann) }
+    assert info_com_uk.is_known()
+
+    let jp_list: List = List.parse("// BEGIN ICANN DOMAINS\nide.kyoto.jp")?
+    let info_jp: SuffixInfo = jp_list.find_info("ide.kyoto.jp")
+    assert info_jp == SuffixInfo { len: 12u64, section: .Some(.Icann) }
+}
+
+test "empty_list_implicit_wildcard_behavior" {
+    let empty: List = List.new()
+    assert empty.is_empty()
+    let .Some(s) = empty.suffix("www.example.com") else { assert false; return }
+    assert bytes_eq(s.as_bytes(), "com")
+    assert !s.is_known()
+    assert s.typ() == .None
+
+    let .Some(d) = empty.domain("www.example.com") else { assert false; return }
+    assert bytes_eq(d.as_bytes(), "example.com")
+    assert !d.is_known()
+    assert empty.domain("com").is_none()
+}
+
+// ---------------------------------------------------------------------------
+// 3. ICANN vs Private section isolation (`suffix_icann` / `domain_icann`)
+// ---------------------------------------------------------------------------
+
+test "icann_only_vs_all_sections_private_domains" {
+    let list: List = List.parse_str(OFFICIAL_TEST_PSL)?
+
+    let .Some(s_all) = list.suffix("alice.github.io") else { assert false; return }
+    assert bytes_eq(s_all.as_bytes(), "github.io")
+    assert s_all.is_private()
+    let .Some(d_all) = list.domain("alice.github.io") else { assert false; return }
+    assert bytes_eq(d_all.as_bytes(), "alice.github.io")
+    assert d_all.is_private()
+
+    let .Some(s_icann) = list.suffix_icann("alice.github.io") else { assert false; return }
+    assert bytes_eq(s_icann.as_bytes(), "io")
+    assert s_icann.is_icann()
+    let .Some(d_icann) = list.domain_icann("alice.github.io") else { assert false; return }
+    assert bytes_eq(d_icann.as_bytes(), "github.io")
+    assert d_icann.is_icann()
+
+    let aws: str = "ec2-1-2-3-4.us-east-1.compute.amazonaws.com"
+    let .Some(aws_s) = list.suffix(aws) else { assert false; return }
+    assert bytes_eq(aws_s.as_bytes(), "us-east-1.compute.amazonaws.com")
+    assert aws_s.is_private()
+    let .Some(aws_d) = list.domain(aws) else { assert false; return }
+    assert bytes_eq(aws_d.as_bytes(), aws)
+    assert bytes_eq(aws_d.root_label(), "ec2-1-2-3-4")
+
+    let .Some(aws_icann_s) = list.suffix_icann(aws) else { assert false; return }
+    assert bytes_eq(aws_icann_s.as_bytes(), "com")
+    assert aws_icann_s.is_icann()
+    let .Some(aws_icann_d) = list.domain_icann(aws) else { assert false; return }
+    assert bytes_eq(aws_icann_d.as_bytes(), "amazonaws.com")
+
+    let .Some(priv_com) = list.suffix_private("www.example.com") else { assert false; return }
+    assert bytes_eq(priv_com.as_bytes(), "com")
+    assert !priv_com.is_known()
+    assert priv_com.typ() == .None
+
+    let .Some(priv_gh) = list.suffix_private("alice.github.io") else { assert false; return }
+    assert bytes_eq(priv_gh.as_bytes(), "github.io")
+    assert priv_gh.is_private()
+
+    let .Some(priv_dom) = list.domain_private("sub.alice.github.io") else { assert false; return }
+    assert bytes_eq(priv_dom.as_bytes(), "alice.github.io")
+    assert priv_dom.is_private()
+}
+
+test "cloud_and_paas_private_suffixes" {
+    let list: List = List.parse_str(OFFICIAL_TEST_PSL)?
+
+    let .Some(d1) = list.domain("my-site.pages.dev") else { assert false; return }
+    assert bytes_eq(d1.as_bytes(), "my-site.pages.dev") && d1.is_private()
+
+    let .Some(d2) = list.domain("api.my-worker.workers.dev") else { assert false; return }
+    assert bytes_eq(d2.as_bytes(), "my-worker.workers.dev") && d2.is_private()
+
+    let .Some(d3) = list.domain("cdn.bucket.r2.dev") else { assert false; return }
+    assert bytes_eq(d3.as_bytes(), "bucket.r2.dev") && d3.is_private()
+
+    let .Some(d4) = list.domain("preview.demo.netlify.app") else { assert false; return }
+    assert bytes_eq(d4.as_bytes(), "demo.netlify.app") && d4.is_private()
+
+    let .Some(d5) = list.domain("app.demo.vercel.app") else { assert false; return }
+    assert bytes_eq(d5.as_bytes(), "demo.vercel.app") && d5.is_private()
+
+    let .Some(d6) = list.domain("d12345.cloudfront.net") else { assert false; return }
+    assert bytes_eq(d6.as_bytes(), "d12345.cloudfront.net") && d6.is_private()
+
+    let .Some(d7) = list.domain("bucket.us-west-2.s3.amazonaws.com") else { assert false; return }
+    assert bytes_eq(d7.as_bytes(), "bucket.us-west-2.s3.amazonaws.com")
+    assert bytes_eq(d7.suffix().as_bytes(), "us-west-2.s3.amazonaws.com")
+}
+
+test "trailing_dot_fqdn_domain_and_trim" {
+    let list: List = List.parse_str(OFFICIAL_TEST_PSL)?
+    let .Some(d) = list.domain("www.example.co.uk.") else { assert false; return }
+    assert bytes_eq(d.as_bytes(), "example.co.uk.")
+    assert bytes_eq(d.suffix().as_bytes(), "co.uk.")
+    assert d.is_fqdn()
+    assert bytes_eq(d.root_label(), "example")
+    assert d.eq_bytes("example.co.uk")
+    assert d.eq_bytes("example.co.uk.")
+    assert d.eq_ci("EXAMPLE.CO.UK")
+    assert d.to_str()? == "example.co.uk."
+
+    let trimmed: Domain = d.trim()
+    assert bytes_eq(trimmed.as_bytes(), "example.co.uk")
+    assert bytes_eq(trimmed.suffix().as_bytes(), "co.uk")
+    assert !trimmed.is_fqdn()
+    assert trimmed.to_str()? == "example.co.uk"
+
+    assert list.domain("co.uk.").is_none()
+    let .Some(s) = list.suffix("co.uk.") else { assert false; return }
+    assert bytes_eq(s.as_bytes(), "co.uk.")
+    assert s.is_fqdn()
+    assert s.to_str()? == "co.uk."
+}
+
+test "brazilian_and_uk_multi_level_wildcards" {
+    let list: List = List.parse_str(OFFICIAL_TEST_PSL)?
+    let .Some(d_br1) = list.domain("www.loja.com.br") else { assert false; return }
+    assert bytes_eq(d_br1.as_bytes(), "loja.com.br") && bytes_eq(d_br1.suffix().as_bytes(), "com.br")
+
+    let .Some(d_br2) = list.domain("portal.receita.gov.br") else { assert false; return }
+    assert bytes_eq(d_br2.as_bytes(), "receita.gov.br")
+
+    // `*.nom.br`: 3-level wildcard
+    assert list.domain("silva.nom.br").is_none()
+    let .Some(d_br3) = list.domain("joao.silva.nom.br") else { assert false; return }
+    assert bytes_eq(d_br3.as_bytes(), "joao.silva.nom.br")
+    assert bytes_eq(d_br3.suffix().as_bytes(), "silva.nom.br")
+
+    // `*.sch.uk`: 3-level wildcard
+    assert list.domain("leeds.sch.uk").is_none()
+    let .Some(d_uk) = list.domain("primary.leeds.sch.uk") else { assert false; return }
+    assert bytes_eq(d_uk.as_bytes(), "primary.leeds.sch.uk")
+    assert bytes_eq(d_uk.suffix().as_bytes(), "leeds.sch.uk")
+}
+
+// ---------------------------------------------------------------------------
+// 4. Parser features, section markers, BOM, CRLF, and error diagnostics
+// ---------------------------------------------------------------------------
+
+test "parser_end_markers_ignore_out_of_section_lines" {
+    let psl: str = """
+    unscoped.tld
+    // ===BEGIN ICANN DOMAINS===
+    com
+    co.uk
+    // ===END ICANN DOMAINS===
+    between.sections
+    // ===BEGIN PRIVATE DOMAINS===
+    github.io
+    // ===END PRIVATE DOMAINS===
+    after.end
+    """
+    let list: List = List.parse_str(psl)?
+    assert list.stats().total_rules == 3u64
+    assert list.stats().icann_rules == 2u64
+    assert list.stats().private_rules == 1u64
+
+    let .Some(s_unscoped) = list.suffix("a.unscoped.tld") else { assert false; return }
+    assert !s_unscoped.is_known()
+
+    let .Some(s_between) = list.suffix("a.between.sections") else { assert false; return }
+    assert !s_between.is_known()
+
+    let .Some(s_after) = list.suffix("a.after.end") else { assert false; return }
+    assert !s_after.is_known()
+
+    let .Some(s_gh) = list.suffix("u.github.io") else { assert false; return }
+    assert s_gh.is_private()
+}
+
+test "parser_respect_end_markers_false_matches_legacy" {
+    let psl: str = """
+    // ===BEGIN ICANN DOMAINS===
+    com
+    // ===END ICANN DOMAINS===
+    org
+    """
+    let opts: ParseOptions = ParseOptions {
+        require_section_headers: true,
+        default_section: .Icann,
+        generate_punycode: false,
+        validate_utf8: true,
+        respect_end_markers: false,
+    }
+    let list: List = List.parse_with(psl, opts)?
+    assert list.stats().icann_rules == 2u64
+    let .Some(s) = list.suffix("example.org") else { assert false; return }
+    assert s.is_icann()
+}
+
+test "parser_utf8_bom_crlf_and_trailing_tokens" {
+    let buf: Vec<u8> = Vec.new<u8>()
+    buf.push(0xEFu8)
+    buf.push(0xBBu8)
+    buf.push(0xBFu8)
+    let raw: str = "// ===BEGIN ICANN DOMAINS===\r\ncom   extra-ignored\r\n  co.uk\tcomment\r\n// ===END ICANN DOMAINS===\r\n"
+    let i: u64 = 0u64
+    while i < raw.len() {
+        buf.push(raw.byte(i))
+        i += 1u64
+    }
+    let list: List = List.parse(buf.view_of())?
+    let .Some(s1) = list.suffix("a.com") else { assert false; return }
+    assert bytes_eq(s1.as_bytes(), "com") && s1.is_icann()
+    let .Some(s2) = list.suffix("a.co.uk") else { assert false; return }
+    assert bytes_eq(s2.as_bytes(), "co.uk") && s2.is_icann()
+}
+
+test "parser_raw_options_and_programmatic_add_rule" {
+    let list1: List = List.parse_with("com\nco.uk\n*.ck\n!www.ck\n", ParseOptions.raw_icann())?
+    assert list1.stats().icann_rules == 4u64
+    assert list1.stats().wildcard_rules == 1u64
+    assert list1.stats().exception_rules == 1u64
+
+    let list2: List = List.parse_with("github.io\npages.dev\n", ParseOptions.raw_private())?
+    let .Some(s) = list2.suffix("app.pages.dev") else { assert false; return }
+    assert s.is_private()
+
+    let list3: List = List.new()
+    assert list3.is_empty()
+    list3.add_rule("org", .Icann)?
+    list3.add_rule("eu.org", .Private)?
+    assert !list3.is_empty()
+    let .Some(d3) = list3.domain("sub.mysite.eu.org") else { assert false; return }
+    assert bytes_eq(d3.as_bytes(), "mysite.eu.org") && d3.is_private()
+}
+
+test "parser_error_variants" {
+    let err_empty: bool = try {
+        let _ = List.parse_str("// ===BEGIN ICANN DOMAINS===\n// nothing here\n")?
+        false
+    } catch {
+        PslError.InvalidList => true,
+        PslError.EmptyLabel { .. }
+        | PslError.ExceptionAtFirstLabel { .. }
+        | PslError.InvalidRule { .. }
+        | PslError.ListNotUtf8Encoded { .. } => false,
+    }
+    assert err_empty
+
+    let err_dot_lead: bool = try {
+        let _ = List.parse_str("// BEGIN ICANN DOMAINS\n.com\n")?
+        false
+    } catch {
+        PslError.EmptyLabel { line, .. } => line == 2u64,
+        PslError.ExceptionAtFirstLabel { .. }
+        | PslError.InvalidList
+        | PslError.InvalidRule { .. }
+        | PslError.ListNotUtf8Encoded { .. } => false,
+    }
+    assert err_dot_lead
+
+    let err_dot_trail: bool = try {
+        let _ = List.parse_str("// BEGIN ICANN DOMAINS\ncom.\n")?
+        false
+    } catch {
+        PslError.EmptyLabel { .. } => true,
+        PslError.ExceptionAtFirstLabel { .. }
+        | PslError.InvalidList
+        | PslError.InvalidRule { .. }
+        | PslError.ListNotUtf8Encoded { .. } => false,
+    }
+    assert err_dot_trail
+
+    let err_dot_mid: bool = try {
+        let _ = List.parse_str("// BEGIN ICANN DOMAINS\na..b\n")?
+        false
+    } catch {
+        PslError.EmptyLabel { .. } => true,
+        PslError.ExceptionAtFirstLabel { .. }
+        | PslError.InvalidList
+        | PslError.InvalidRule { .. }
+        | PslError.ListNotUtf8Encoded { .. } => false,
+    }
+    assert err_dot_mid
+
+    let err_exc: bool = try {
+        let _ = List.parse_str("// BEGIN ICANN DOMAINS\n!com\n")?
+        false
+    } catch {
+        PslError.ExceptionAtFirstLabel { line, .. } => line == 2u64,
+        PslError.EmptyLabel { .. }
+        | PslError.InvalidList
+        | PslError.InvalidRule { .. }
+        | PslError.ListNotUtf8Encoded { .. } => false,
+    }
+    assert err_exc
+
+    let err_exc_bare: bool = try {
+        let _ = List.parse_str("// BEGIN ICANN DOMAINS\n!\n")?
+        false
+    } catch {
+        PslError.ExceptionAtFirstLabel { .. } => true,
+        PslError.EmptyLabel { .. }
+        | PslError.InvalidList
+        | PslError.InvalidRule { .. }
+        | PslError.ListNotUtf8Encoded { .. } => false,
+    }
+    assert err_exc_bare
+
+    let err_exc_dot: bool = try {
+        let _ = List.parse_str("// BEGIN ICANN DOMAINS\n!.com\n")?
+        false
+    } catch {
+        PslError.EmptyLabel { .. } => true,
+        PslError.ExceptionAtFirstLabel { .. }
+        | PslError.InvalidList
+        | PslError.InvalidRule { .. }
+        | PslError.ListNotUtf8Encoded { .. } => false,
+    }
+    assert err_exc_dot
+
+    let bad_utf8: [u8; 4] = [0xFFu8, 0xFEu8, 0x41u8, 0x0Au8]
+    let err_utf8: bool = try {
+        let _ = List.parse(bad_utf8)?
+        false
+    } catch {
+        PslError.ListNotUtf8Encoded { offset } => offset == 0u64,
+        PslError.EmptyLabel { .. }
+        | PslError.ExceptionAtFirstLabel { .. }
+        | PslError.InvalidList
+        | PslError.InvalidRule { .. } => false,
+    }
+    assert err_utf8
+}
+
+test "parser_stats_and_memory_accounting" {
+    let list: List = List.parse_str(OFFICIAL_TEST_PSL)?
+    let st: ListStats = list.stats()
+    assert st.total_rules == st.icann_rules + st.private_rules
+    assert st.icann_rules >= 40u64
+    assert st.private_rules >= 14u64
+    assert st.wildcard_rules == 10u64
+    assert st.exception_rules == 4u64
+    assert st.node_count > 30u64
+    assert st.table_capacity >= 64u64
+    assert st.label_bytes > 100u64
+}
+
+// ---------------------------------------------------------------------------
+// 5. High-level helpers: `is_public_suffix`, `is_registrable_domain`, `same_site`,
+//    and RFC 6265 §5.3 + PSL `is_cookie_domain_allowed`
+// ---------------------------------------------------------------------------
+
+test "helper_is_public_suffix_and_registrable_domain" {
+    let list: List = List.parse_str(OFFICIAL_TEST_PSL)?
+
+    assert list.is_public_suffix("com")
+    assert list.is_public_suffix("co.uk")
+    assert list.is_public_suffix("CO.UK.")
+    assert list.is_public_suffix("github.io")
+    assert list.is_public_suffix("c.kobe.jp")
+    assert list.is_public_suffix("us-east-1.compute.amazonaws.com")
+    assert list.is_public_suffix("localhost")
+    assert !list.is_public_suffix("example.co.uk")
+    assert !list.is_public_suffix("city.kobe.jp")
+    assert !list.is_public_suffix("www.ck")
+    assert !list.is_public_suffix("")
+    assert !list.is_public_suffix(".com")
+
+    assert list.is_known_public_suffix("co.uk")
+    assert list.is_known_public_suffix("github.io")
+    assert !list.is_known_public_suffix("localhost")
+
+    assert list.is_icann_public_suffix("co.uk")
+    assert !list.is_icann_public_suffix("github.io")
+
+    assert list.is_registrable_domain("example.co.uk")
+    assert list.is_registrable_domain("EXAMPLE.CO.UK.")
+    assert list.is_registrable_domain("city.kobe.jp")
+    assert list.is_registrable_domain("www.ck")
+    assert list.is_registrable_domain("alice.github.io")
+    assert !list.is_registrable_domain("www.example.co.uk")
+    assert !list.is_registrable_domain("co.uk")
+    assert !list.is_registrable_domain("github.io")
+    assert !list.is_registrable_domain(".example.com")
+}
+
+test "helper_same_site_icann_and_private" {
+    let list: List = List.parse_str(OFFICIAL_TEST_PSL)?
+
+    assert list.same_site("a.example.co.uk", "b.c.EXAMPLE.co.uk.")
+    assert list.same_site("example.com", "api.example.com")
+    assert !list.same_site("example.co.uk", "other.co.uk")
+    assert !list.same_site("co.uk", "co.uk")
+    assert !list.same_site("example.com", "")
+
+    assert !list.same_site("alice.github.io", "bob.github.io")
+    assert list.same_site("docs.alice.github.io", "alice.github.io")
+    assert list.same_site_icann("alice.github.io", "bob.github.io")
+
+    assert list.same_site("a.city.kobe.jp", "b.city.kobe.jp")
+    assert !list.same_site("a.x.kobe.jp", "b.x.kobe.jp")
+    assert list.same_site("sub.a.x.kobe.jp", "a.x.kobe.jp")
+}
+
+test "helper_rfc6265_cookie_domain_allowed" {
+    let list: List = List.parse_str(OFFICIAL_TEST_PSL)?
+
+    assert list.is_cookie_domain_allowed("www.example.co.uk", "example.co.uk")
+    assert list.is_cookie_domain_allowed("www.example.co.uk", ".example.co.uk")
+    assert list.is_cookie_domain_allowed("API.Sub.Example.CO.UK", "example.co.uk")
+    assert list.is_cookie_domain_allowed("example.co.uk", "example.co.uk")
+    assert list.is_cookie_domain_allowed("www.city.kobe.jp", "city.kobe.jp")
+    assert list.is_cookie_domain_allowed("app.alice.github.io", "alice.github.io")
+
+    assert !list.is_cookie_domain_allowed("www.example.co.uk", "co.uk")
+    assert !list.is_cookie_domain_allowed("www.example.co.uk", ".co.uk")
+    assert !list.is_cookie_domain_allowed("www.example.com", "com")
+    assert !list.is_cookie_domain_allowed("alice.github.io", "github.io")
+    assert !list.is_cookie_domain_allowed("alice.github.io", ".github.io")
+    assert !list.is_cookie_domain_allowed("ec2.us-east-1.compute.amazonaws.com", "us-east-1.compute.amazonaws.com")
+    assert !list.is_cookie_domain_allowed("b.c.kobe.jp", "c.kobe.jp")
+    assert !list.is_cookie_domain_allowed("b.test.ck", "test.ck")
+    assert !list.is_cookie_domain_allowed("www.example.com", "com.")
+
+    assert list.is_cookie_domain_allowed_icann("alice.github.io", "github.io")
+    assert !list.is_cookie_domain_allowed_icann("alice.github.io", "io")
+
+    assert list.is_cookie_domain_allowed("localhost", "localhost")
+    assert list.is_cookie_domain_allowed("co.uk", "co.uk")
+
+    assert !list.is_cookie_domain_allowed("notexample.co.uk", "example.co.uk")
+    assert !list.is_cookie_domain_allowed("other.com", "example.com")
+    assert !list.is_cookie_domain_allowed("example.com", "..example.com")
+    assert !list.is_cookie_domain_allowed("example.com", ".")
+    assert !list.is_cookie_domain_allowed("example.com", "")
+    assert !list.is_cookie_domain_allowed("", "example.com")
+}
+
+test "helper_cookie_domain_ip_literals" {
+    let list: List = List.parse_str(OFFICIAL_TEST_PSL)?
+    assert list.is_cookie_domain_allowed("127.0.0.1", "127.0.0.1")
+    assert !list.is_cookie_domain_allowed("127.0.0.1", "0.0.1")
+    assert !list.is_cookie_domain_allowed("192.168.1.10", "168.1.10")
+    assert list.is_cookie_domain_allowed("[::1]", "[::1]")
+    assert !list.is_cookie_domain_allowed("[::1]", "1]")
+}
+
+// ---------------------------------------------------------------------------
+// 6. RFC 3492 Punycode official test vectors
+// ---------------------------------------------------------------------------
+
+test "rfc3492_punycode_official_vectors" {
+    assert domain_to_ascii("食狮.公司.cn")? == "xn--85x722f.xn--55qx5d.cn"
+    assert domain_to_ascii("食狮.中国")? == "xn--85x722f.xn--fiqs8s"
+    assert domain_to_unicode("xn--85x722f.xn--55qx5d.cn")? == "食狮.公司.cn"
+    assert domain_to_unicode("xn--85x722f.xn--fiqs8s")? == "食狮.中国"
+
+    assert domain_to_ascii("bücher.de")? == "xn--bcher-kva.de"
+    assert domain_to_ascii("MÜNCHEN.DE")? == "xn--mnchen-3ya.de"
+    assert domain_to_unicode("xn--bcher-kva.de")? == "bücher.de"
+    assert domain_to_unicode("xn--mnchen-3ya.de")? == "münchen.de"
+
+    let cz_enc: Vec<u8> = Vec.new<u8>()
+    assert punycode_encode("pročprostěnemluvíčesky", mut cz_enc)
+    assert bytes_to_str(cz_enc.view_of())? == "proprostnemluvesky-uyb24dma41a"
+    let cz_dec: Vec<u8> = Vec.new<u8>()
+    assert punycode_decode(cz_enc.view_of(), mut cz_dec)
+    assert bytes_to_str(cz_dec.view_of())? == "pročprostěnemluvíčesky"
+
+    let ar_enc: Vec<u8> = Vec.new<u8>()
+    assert punycode_encode("ليهمابتكلموشعربي؟", mut ar_enc)
+    assert bytes_to_str(ar_enc.view_of())? == "egbpdaj6bu4bxfgehfvwxn"
+    let ar_dec: Vec<u8> = Vec.new<u8>()
+    assert punycode_decode(ar_enc.view_of(), mut ar_dec)
+    assert bytes_to_str(ar_dec.view_of())? == "ليهمابتكلموشعربي؟"
+
+    let ru_enc: Vec<u8> = Vec.new<u8>()
+    assert punycode_encode("почемужеонинеговорятпорусски", mut ru_enc)
+    assert bytes_to_str(ru_enc.view_of())? == "b1abfaaepdrnnbgefbadotcwatmq2g4l"
+
+    assert domain_to_ascii("Example.CO.UK")? == "example.co.uk"
+    assert domain_to_unicode("example.co.uk")? == "example.co.uk"
+    assert domain_to_ascii("!食狮.中国")? == "!xn--85x722f.xn--fiqs8s"
+}
+
+test "rfc3492_punycode_japanese_and_uppercase_prefix" {
+    // RFC 3492 §7.1 (O) Japanese `3年B組金八先生`
+    let jp_enc: Vec<u8> = Vec.new<u8>()
+    assert punycode_encode("3年b組金八先生", mut jp_enc)
+    assert bytes_to_str(jp_enc.view_of())? == "3b-ww4c5e180e575a65lsy2b"
+    let jp_dec: Vec<u8> = Vec.new<u8>()
+    assert punycode_decode(jp_enc.view_of(), mut jp_dec)
+    assert bytes_to_str(jp_dec.view_of())? == "3年b組金八先生"
+
+    // Uppercase `XN--` prefix accepted by `domain_to_unicode`
+    assert domain_to_unicode("XN--85X722F.XN--FIQS8S")? == "食狮.中国"
+}
+
+test "punycode_invalid_decode_rejected" {
+    let out: Vec<u8> = Vec.new<u8>()
+    assert !punycode_decode("z", mut out)
+    let out2: Vec<u8> = Vec.new<u8>()
+    assert !punycode_decode("abc-!@#", mut out2)
+    let bad: [u8; 4] = [0xC3u8, 0xA9u8, 0x2Du8, 0x61u8]
+    let out3: Vec<u8> = Vec.new<u8>()
+    assert !punycode_decode(bad, mut out3)
+    let err_dom: bool = try {
+        let _ = domain_to_unicode("xn--z.com")?
+        false
+    } catch {
+        PslError.InvalidRule { .. } => true,
+        PslError.EmptyLabel { .. }
+        | PslError.ExceptionAtFirstLabel { .. }
+        | PslError.InvalidList
+        | PslError.ListNotUtf8Encoded { .. } => false,
+    }
+    assert err_dom
+}
+
+// ---------------------------------------------------------------------------
+// 7. Flat edge table growth / rehash, deep rules, UTF-8, and edge cases
+// ---------------------------------------------------------------------------
+
+test "flat_edge_table_rehash_integrity" {
+    let list: List = List.with_capacity(8u64, 16u64, 64u64)
+    list.add_rule("com", .Icann)?
+    list.add_rule("net", .Icann)?
+
+    let i: u64 = 0u64
+    while i < 150u64 {
+        let r1: str = "s${i}.com"
+        list.add_rule(r1, .Private)?
+        let r2: str = "t${i}.net"
+        list.add_rule(r2, .Icann)?
+        i += 1u64
+    }
+
+    assert list.stats().total_rules == 302u64
+    assert list.stats().table_capacity >= 512u64
+
+    let j: u64 = 0u64
+    while j < 150u64 {
+        let h1: str = "app.user.s${j}.com"
+        let exp1: str = "user.s${j}.com"
+        let .Some(d1) = list.domain(h1) else { assert false; return }
+        assert d1.eq_bytes(exp1)
+        assert d1.is_private()
+
+        let h2: str = "www.org.t${j}.net"
+        let exp2: str = "org.t${j}.net"
+        let .Some(d2) = list.domain(h2) else { assert false; return }
+        assert d2.eq_bytes(exp2)
+        assert d2.is_icann()
+        j += 1u64
+    }
+}
+
+test "deep_multi_label_rules_and_wildcards" {
+    let psl: str = """
+    // ===BEGIN ICANN DOMAINS===
+    com
+    jp
+    // ===BEGIN PRIVATE DOMAINS===
+    s3.dualstack.us-east-1.amazonaws.com
+    *.elb.us-west-2.amazonaws.com
+    !internal.elb.us-west-2.amazonaws.com
+    a.b.c.d.e.com
+    """
+    let list: List = List.parse_str(psl)?
+
+    let .Some(d1) = list.domain("mybucket.s3.dualstack.us-east-1.amazonaws.com") else {
+        assert false
+        return
+    }
+    assert bytes_eq(d1.as_bytes(), "mybucket.s3.dualstack.us-east-1.amazonaws.com")
+    assert bytes_eq(d1.suffix().as_bytes(), "s3.dualstack.us-east-1.amazonaws.com")
+    assert d1.is_private()
+
+    let .Some(d2) = list.domain("svc.prod.elb.us-west-2.amazonaws.com") else {
+        assert false
+        return
+    }
+    assert bytes_eq(d2.as_bytes(), "svc.prod.elb.us-west-2.amazonaws.com")
+    assert bytes_eq(d2.suffix().as_bytes(), "prod.elb.us-west-2.amazonaws.com")
+
+    let .Some(d3) = list.domain("app.internal.elb.us-west-2.amazonaws.com") else {
+        assert false
+        return
+    }
+    assert bytes_eq(d3.as_bytes(), "internal.elb.us-west-2.amazonaws.com")
+    assert bytes_eq(d3.suffix().as_bytes(), "elb.us-west-2.amazonaws.com")
+
+    let .Some(d4) = list.domain("x.y.a.b.c.d.e.com") else {
+        assert false
+        return
+    }
+    assert bytes_eq(d4.as_bytes(), "y.a.b.c.d.e.com")
+    assert bytes_eq(d4.suffix().as_bytes(), "a.b.c.d.e.com")
+}
+
+test "validate_utf8_offset_swar_and_multibyte_boundaries" {
+    assert validate_utf8_offset("plain.ascii.hostname.example.com.0123456789").is_none()
+    assert validate_utf8_offset("食狮.公司.cn").is_none()
+    assert validate_utf8_offset("bücher.münchen.de").is_none()
+
+    let overlong: [u8; 2] = [0xC0u8, 0xAFu8]
+    assert validate_utf8_offset(overlong) == .Some(0u64)
+
+    let surrogate: [u8; 3] = [0xEDu8, 0xA0u8, 0x80u8]
+    assert validate_utf8_offset(surrogate) == .Some(0u64)
+
+    let trunc: [u8; 10] = [0x61u8, 0x62u8, 0x63u8, 0x64u8, 0x65u8, 0x66u8, 0x67u8, 0x68u8, 0xE2u8, 0x82u8]
+    assert validate_utf8_offset(trunc) == .Some(8u64)
+
+    let oob: [u8; 4] = [0xF4u8, 0x90u8, 0x80u8, 0x80u8]
+    assert validate_utf8_offset(oob) == .Some(0u64)
+}
+
+test "section_code_and_list_url_constants" {
+    assert SectionType.Icann.code() == 1u8
+    assert SectionType.Private.code() == 2u8
+    assert section_code(.None) == 0u8
+    assert section_code(.Some(.Icann)) == 1u8
+    assert section_code(.Some(.Private)) == 2u8
+    assert LIST_URL == "https://publicsuffix.org/list/public_suffix_list.dat"
+}
+
+test "exception_overrides_wildcard_at_same_parent" {
+    let psl: str = """
+    // ===BEGIN ICANN DOMAINS===
+    jp
+    *.kawasaki.jp
+    !city.kawasaki.jp
+    *.yokohama.jp
+    !city.yokohama.jp
+    """
+    let list: List = List.parse_str(psl)?
+
+    assert list.domain("foo.kawasaki.jp").is_none()
+    let .Some(d1) = list.domain("bar.foo.kawasaki.jp") else { assert false; return }
+    assert bytes_eq(d1.as_bytes(), "bar.foo.kawasaki.jp")
+    assert bytes_eq(d1.suffix().as_bytes(), "foo.kawasaki.jp")
+
+    let .Some(d2) = list.domain("city.kawasaki.jp") else { assert false; return }
+    assert bytes_eq(d2.as_bytes(), "city.kawasaki.jp")
+    assert bytes_eq(d2.suffix().as_bytes(), "kawasaki.jp")
+
+    let .Some(d3) = list.domain("sub.city.yokohama.jp") else { assert false; return }
+    assert bytes_eq(d3.as_bytes(), "city.yokohama.jp")
+    assert bytes_eq(d3.suffix().as_bytes(), "yokohama.jp")
+}
+
+test "rule_section_override_preserves_icann_filter" {
+    let psl: str = """
+    // ===BEGIN ICANN DOMAINS===
+    com
+    co.uk
+    // ===BEGIN PRIVATE DOMAINS===
+    co.uk
+    """
+    let list: List = List.parse_str(psl)?
+    let .Some(s_all) = list.suffix("a.co.uk") else { assert false; return }
+    assert bytes_eq(s_all.as_bytes(), "co.uk")
+    assert s_all.is_private()
+
+    let .Some(s_icann) = list.suffix_icann("a.co.uk") else { assert false; return }
+    assert bytes_eq(s_icann.as_bytes(), "co.uk")
+    assert s_icann.is_icann()
+}
+
+test "invalid_host_control_and_whitespace_rejected" {
+    let list: List = List.parse_str(OFFICIAL_TEST_PSL)?
+    assert !is_valid_host("example .com")
+    assert !is_valid_host("example.com\n")
+    assert !is_valid_host("\texample.com")
+    assert list.suffix("example .com").is_none()
+    assert list.domain("example.com\n").is_none()
+    let del_host: [u8; 5] = [0x61u8, 0x2Eu8, 0x63u8, 0x6Fu8, 0x7Fu8]
+    assert !is_valid_host(del_host)
+    assert list.suffix(del_host).is_none()
+}
+
+test "explicit_root_wildcard_rule" {
+    let list: List = List.parse_with("*\n", ParseOptions.raw_icann())?
+    let .Some(s) = list.suffix("www.example.custom") else { assert false; return }
+    assert bytes_eq(s.as_bytes(), "custom")
+    assert s.is_icann()
+    assert s.is_known()
+}
+
+test "duplicate_rules_idempotent_trie_nodes" {
+    let list: List = List.parse_str("// ===BEGIN ICANN DOMAINS===\ncom\nco.uk\nCO.UK\nco.uk\n")?
+    let st: ListStats = list.stats()
+    // Root + `com` + `uk` + `co` = 4 nodes despite duplicate insertions.
+    assert st.node_count == 4u64
+    let .Some(s) = list.suffix("app.co.uk") else { assert false; return }
+    assert bytes_eq(s.as_bytes(), "co.uk") && s.is_icann()
+}
+
+test "suffix_and_domain_raw_parity_with_psl_types" {
+    let list: List = List.parse_str(OFFICIAL_TEST_PSL)?
+    // Raw mode mirrors `psl-types::List::suffix`/`domain` directly on edge inputs.
+    assert list.suffix_raw("").is_none()
+    assert list.domain_raw("").is_none()
+    let .Some(s_lead) = list.suffix_raw(".com") else { assert false; return }
+    assert bytes_eq(s_lead.as_bytes(), "com") && s_lead.is_icann()
+    assert list.domain_raw(".com").is_none()
+    let .Some(d_lead) = list.domain_raw(".example.com") else { assert false; return }
+    assert bytes_eq(d_lead.as_bytes(), "example.com")
+}

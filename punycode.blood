@@ -1,0 +1,461 @@
+/// Pure Blood RFC 3492 Bootstring / Punycode encoder and decoder for IDN domain labels.
+/// Zero `unsafe`, zero external dependencies (`caps: []`), freestanding `wasm32-unknown-unknown`.
+namespace public_suffix
+
+const PUNY_BASE: u32 = 36u32
+const PUNY_TMIN: u32 = 1u32
+const PUNY_TMAX: u32 = 26u32
+const PUNY_SKEW: u32 = 38u32
+const PUNY_DAMP: u32 = 700u32
+const PUNY_INITIAL_BIAS: u32 = 72u32
+const PUNY_INITIAL_N: u32 = 128u32
+const PUNY_MAX_U32: u32 = 0xFFFF_FFFFu32
+
+/// RFC 3492 §6.1 bias adaptation function.
+@inline
+priv fn puny_adapt(delta0: u32, numpoints: u32, first_time: bool) -> u32 {
+    let delta: u32 = if first_time {
+        delta0 / PUNY_DAMP
+    } else {
+        delta0 >> 1u32
+    }
+    delta += delta / numpoints
+    let k: u32 = 0u32
+    let limit: u32 = ((PUNY_BASE - PUNY_TMIN) * PUNY_TMAX) >> 1u32
+    while delta > limit {
+        delta = delta / (PUNY_BASE - PUNY_TMIN)
+        k += PUNY_BASE
+    }
+    k + (((PUNY_BASE - PUNY_TMIN + 1u32) * delta) / (delta + PUNY_SKEW))
+}
+
+/// Encode a base-36 digit (`0..35`) to its lowercase ASCII byte (`'a'..'z'`, `'0'..'9'`).
+@inline(always)
+priv fn puny_encode_digit(d: u32) -> u8 {
+    if d < 26u32 {
+        (0x61u32 + d).to_u8()
+    } else {
+        (0x30u32 + (d - 26u32)).to_u8()
+    }
+}
+
+/// Decode an ASCII base-36 digit (`'0'..'9'`, `'A'..'Z'`, `'a'..'z'`) or return `255`.
+@inline(always)
+priv fn puny_decode_digit(b: u8) -> u32 {
+    if b >= 0x30u8 && b <= 0x39u8 {
+        26u32 + (b - 0x30u8).to_u32()
+    } else if b >= 0x41u8 && b <= 0x5Au8 {
+        (b - 0x41u8).to_u32()
+    } else if b >= 0x61u8 && b <= 0x7Au8 {
+        (b - 0x61u8).to_u32()
+    } else {
+        255u32
+    }
+}
+
+/// Decode one UTF-8 scalar from `bytes` starting at `pos`, returning `(codepoint, next_pos)`
+/// or `(0xFFFF_FFFF, pos)` on invalid UTF-8.
+@inline
+priv fn decode_utf8_scalar(bytes: [u8], pos: u64) -> (u32, u64) {
+    let n: u64 = bytes.len()
+    if pos >= n {
+        return (PUNY_MAX_U32, pos)
+    }
+    let b0: u8 = bytes[pos]
+    if b0 < 0x80u8 {
+        return (b0.to_u32(), pos + 1u64)
+    }
+    if b0 >= 0xC2u8 && b0 <= 0xDFu8 {
+        if pos + 1u64 >= n {
+            return (PUNY_MAX_U32, pos)
+        }
+        let b1: u8 = bytes[pos + 1u64]
+        if (b1 & 0xC0u8) != 0x80u8 {
+            return (PUNY_MAX_U32, pos)
+        }
+        let cp: u32 = ((b0 & 0x1Fu8).to_u32() << 6u32) | (b1 & 0x3Fu8).to_u32()
+        return (cp, pos + 2u64)
+    }
+    if b0 >= 0xE0u8 && b0 <= 0xEFu8 {
+        if pos + 2u64 >= n {
+            return (PUNY_MAX_U32, pos)
+        }
+        let b1: u8 = bytes[pos + 1u64]
+        let b2: u8 = bytes[pos + 2u64]
+        if (b1 & 0xC0u8) != 0x80u8 || (b2 & 0xC0u8) != 0x80u8 {
+            return (PUNY_MAX_U32, pos)
+        }
+        if (b0 == 0xE0u8 && b1 < 0xA0u8) || (b0 == 0xEDu8 && b1 >= 0xA0u8) {
+            return (PUNY_MAX_U32, pos)
+        }
+        let cp: u32 = ((b0 & 0x0Fu8).to_u32() << 12u32)
+            | ((b1 & 0x3Fu8).to_u32() << 6u32)
+            | (b2 & 0x3Fu8).to_u32()
+        return (cp, pos + 3u64)
+    }
+    if b0 >= 0xF0u8 && b0 <= 0xF4u8 {
+        if pos + 3u64 >= n {
+            return (PUNY_MAX_U32, pos)
+        }
+        let b1: u8 = bytes[pos + 1u64]
+        let b2: u8 = bytes[pos + 2u64]
+        let b3: u8 = bytes[pos + 3u64]
+        if (b1 & 0xC0u8) != 0x80u8 || (b2 & 0xC0u8) != 0x80u8 || (b3 & 0xC0u8) != 0x80u8 {
+            return (PUNY_MAX_U32, pos)
+        }
+        if (b0 == 0xF0u8 && b1 < 0x90u8) || (b0 == 0xF4u8 && b1 > 0x8Fu8) {
+            return (PUNY_MAX_U32, pos)
+        }
+        let cp: u32 = ((b0 & 0x07u8).to_u32() << 18u32)
+            | ((b1 & 0x3Fu8).to_u32() << 12u32)
+            | ((b2 & 0x3Fu8).to_u32() << 6u32)
+            | (b3 & 0x3Fu8).to_u32()
+        return (cp, pos + 4u64)
+    }
+    (PUNY_MAX_U32, pos)
+}
+
+/// Append one valid Unicode scalar value as UTF-8 bytes into `out`.
+@inline
+priv fn push_utf8_scalar(mut out: Vec<u8>, cp: u32) {
+    if cp < 0x80u32 {
+        out.push(cp.to_u8())
+    } else if cp < 0x800u32 {
+        out.push((0xC0u32 | (cp >> 6u32)).to_u8())
+        out.push((0x80u32 | (cp & 0x3Fu32)).to_u8())
+    } else if cp < 0x10000u32 {
+        out.push((0xE0u32 | (cp >> 12u32)).to_u8())
+        out.push((0x80u32 | ((cp >> 6u32) & 0x3Fu32)).to_u8())
+        out.push((0x80u32 | (cp & 0x3Fu32)).to_u8())
+    } else {
+        out.push((0xF0u32 | (cp >> 18u32)).to_u8())
+        out.push((0x80u32 | ((cp >> 12u32) & 0x3Fu32)).to_u8())
+        out.push((0x80u32 | ((cp >> 6u32) & 0x3Fu32)).to_u8())
+        out.push((0x80u32 | (cp & 0x3Fu32)).to_u8())
+    }
+}
+
+/// Return `true` if `bytes` contains any non-ASCII byte (`>= 0x80`).
+@inline
+pub fn has_non_ascii(bytes: [u8]) -> bool {
+    let n: u64 = bytes.len()
+    let i: u64 = 0u64
+    while i < n {
+        if bytes[i] >= 0x80u8 {
+            return true
+        }
+        i += 1u64
+    }
+    false
+}
+
+/// Encode a UTF-8 label into raw RFC 3492 Punycode (without the `xn--` prefix), appending to `out`.
+/// ASCII uppercase letters are folded to lowercase during encoding.
+/// Returns `false` if `label` is invalid UTF-8 or overflows RFC 3492 bounds.
+pub fn punycode_encode(label: [u8], mut out: Vec<u8>) -> bool {
+    let cps: Vec<u32> = Vec.with_capacity<u32>(label.len())
+    let pos: u64 = 0u64
+    let nbytes: u64 = label.len()
+    while pos < nbytes {
+        let (cp, next_pos): (u32, u64) = decode_utf8_scalar(label, pos)
+        if cp == PUNY_MAX_U32 {
+            return false
+        }
+        // Lowercase ASCII letters and Latin-1 uppercase letters for IDNA compatibility.
+        let folded: u32 = if cp >= 0x41u32 && cp <= 0x5Au32 {
+            cp + 0x20u32
+        } else if (cp >= 0xC0u32 && cp <= 0xD6u32) || (cp >= 0xD8u32 && cp <= 0xDEu32) {
+            cp + 0x20u32
+        } else {
+            cp
+        }
+        cps.push(folded)
+        pos = next_pos
+    }
+
+    let total: u64 = cps.len()
+    let b: u32 = 0u32
+    let idx: u64 = 0u64
+    while idx < total {
+        let cp: u32 = cps[idx]
+        if cp < PUNY_INITIAL_N {
+            out.push(cp.to_u8())
+            b += 1u32
+        }
+        idx += 1u64
+    }
+
+    let h: u32 = b
+    if b > 0u32 {
+        out.push(0x2Du8)
+    }
+
+    let n: u32 = PUNY_INITIAL_N
+    let delta: u32 = 0u32
+    let bias: u32 = PUNY_INITIAL_BIAS
+
+    while h.to_u64() < total {
+        let m: u32 = PUNY_MAX_U32
+        let j: u64 = 0u64
+        while j < total {
+            let cp: u32 = cps[j]
+            if cp >= n && cp < m {
+                m = cp
+            }
+            j += 1u64
+        }
+
+        let h_plus_1: u32 = h + 1u32
+        if m - n > (PUNY_MAX_U32 - delta) / h_plus_1 {
+            return false
+        }
+        delta += (m - n) * h_plus_1
+        n = m
+
+        let k_idx: u64 = 0u64
+        while k_idx < total {
+            let cp: u32 = cps[k_idx]
+            if cp < n {
+                if delta == PUNY_MAX_U32 {
+                    return false
+                }
+                delta += 1u32
+            } else if cp == n {
+                let q: u32 = delta
+                let k: u32 = PUNY_BASE
+                loop {
+                    let t: u32 = if k <= bias {
+                        PUNY_TMIN
+                    } else if k >= bias + PUNY_TMAX {
+                        PUNY_TMAX
+                    } else {
+                        k - bias
+                    }
+                    if q < t {
+                        break
+                    }
+                    let base_minus_t: u32 = PUNY_BASE - t
+                    let digit: u32 = t + ((q - t) % base_minus_t)
+                    out.push(puny_encode_digit(digit))
+                    q = (q - t) / base_minus_t
+                    k += PUNY_BASE
+                }
+                out.push(puny_encode_digit(q))
+                bias = puny_adapt(delta, h + 1u32, h == b)
+                delta = 0u32
+                h += 1u32
+            }
+            k_idx += 1u64
+        }
+
+        if delta == PUNY_MAX_U32 || n == PUNY_MAX_U32 {
+            return false
+        }
+        delta += 1u32
+        n += 1u32
+    }
+
+    true
+}
+
+/// Decode a raw RFC 3492 Punycode ASCII string (without the `xn--` prefix) into UTF-8 bytes,
+/// appending to `out`. Returns `false` if the input is malformed or overflows Unicode bounds.
+pub fn punycode_decode(input: [u8], mut out: Vec<u8>) -> bool {
+    let in_len: u64 = input.len()
+    let delim: u64 = in_len
+    let scan: u64 = in_len
+    while scan > 0u64 {
+        scan -= 1u64
+        if input[scan] == 0x2Du8 {
+            delim = scan
+            break
+        }
+    }
+
+    let cps: Vec<u32> = Vec.with_capacity<u32>(in_len)
+    let start: u64 = 0u64
+    if delim < in_len {
+        let j: u64 = 0u64
+        while j < delim {
+            let b: u8 = input[j]
+            if b >= 0x80u8 {
+                return false
+            }
+            cps.push(ascii_lower(b).to_u32())
+            j += 1u64
+        }
+        start = delim + 1u64
+    }
+
+    let n: u32 = PUNY_INITIAL_N
+    let i: u32 = 0u32
+    let bias: u32 = PUNY_INITIAL_BIAS
+    let pos: u64 = start
+
+    while pos < in_len {
+        let old_i: u32 = i
+        let w: u32 = 1u32
+        let k: u32 = PUNY_BASE
+        loop {
+            if pos >= in_len {
+                return false
+            }
+            let digit: u32 = puny_decode_digit(input[pos])
+            pos += 1u64
+            if digit >= PUNY_BASE {
+                return false
+            }
+            if digit > (PUNY_MAX_U32 - i) / w {
+                return false
+            }
+            i += digit * w
+            let t: u32 = if k <= bias {
+                PUNY_TMIN
+            } else if k >= bias + PUNY_TMAX {
+                PUNY_TMAX
+            } else {
+                k - bias
+            }
+            if digit < t {
+                break
+            }
+            let base_minus_t: u32 = PUNY_BASE - t
+            if w > PUNY_MAX_U32 / base_minus_t {
+                return false
+            }
+            w *= base_minus_t
+            k += PUNY_BASE
+        }
+
+        let out_len_plus_1: u32 = (cps.len() + 1u64).to_u32()
+        bias = puny_adapt(i - old_i, out_len_plus_1, old_i == 0u32)
+        let n_inc: u32 = i / out_len_plus_1
+        if n_inc > PUNY_MAX_U32 - n {
+            return false
+        }
+        n += n_inc
+        i = i % out_len_plus_1
+
+        if n > 0x10_FFFFu32 || (n >= 0xD800u32 && n <= 0xDFFFu32) {
+            return false
+        }
+
+        // Insert `n` at index `i` in `cps`.
+        let ins: u64 = i.to_u64()
+        let cur_len: u64 = cps.len()
+        cps.push(0u32)
+        let shift: u64 = cur_len
+        while shift > ins {
+            cps[shift] = cps[shift - 1u64]
+            shift -= 1u64
+        }
+        cps[ins] = n
+        i += 1u32
+    }
+
+    let k_out: u64 = 0u64
+    let n_cps: u64 = cps.len()
+    while k_out < n_cps {
+        push_utf8_scalar(mut out, cps[k_out])
+        k_out += 1u64
+    }
+    true
+}
+
+/// Convert a single domain label to its ASCII A-label form (lowercase ASCII or `xn--...`),
+/// appending into `out`. Returns `false` if UTF-8 or Punycode encoding fails.
+pub fn label_to_ascii(label: [u8], mut out: Vec<u8>) -> bool {
+    if !has_non_ascii(label) {
+        let i: u64 = 0u64
+        let n: u64 = label.len()
+        while i < n {
+            out.push(ascii_lower(label[i]))
+            i += 1u64
+        }
+        return true
+    }
+    out.push(0x78u8)
+    out.push(0x6Eu8)
+    out.push(0x2Du8)
+    out.push(0x2Du8)
+    punycode_encode(label, mut out)
+}
+
+/// Convert a single domain label from Punycode (`xn--...`) to Unicode U-label form,
+/// appending into `out`. Non-`xn--` labels are copied unchanged.
+pub fn label_to_unicode(label: [u8], mut out: Vec<u8>) -> bool {
+    let n: u64 = label.len()
+    if n >= 4u64
+        && ascii_lower(label[0u64]) == 0x78u8
+        && ascii_lower(label[1u64]) == 0x6Eu8
+        && label[2u64] == 0x2Du8
+        && label[3u64] == 0x2Du8
+    {
+        return punycode_decode(label[4u64..n], mut out)
+    }
+    let i: u64 = 0u64
+    while i < n {
+        out.push(label[i])
+        i += 1u64
+    }
+    true
+}
+
+/// Encode a full domain name (or PSL rule, preserving any leading `!` or `*` label) into
+/// ASCII / Punycode A-label bytes, appending to `out`.
+pub fn domain_to_ascii_into(domain: [u8], mut out: Vec<u8>) -> bool {
+    let n: u64 = domain.len()
+    let pos: u64 = 0u64
+    if n > 0u64 && domain[0u64] == 0x21u8 {
+        out.push(0x21u8)
+        pos = 1u64
+    }
+    let start: u64 = pos
+    while pos <= n {
+        if pos == n || domain[pos] == 0x2Eu8 {
+            if pos > start {
+                if !label_to_ascii(domain[start..pos], mut out) {
+                    return false
+                }
+            }
+            if pos < n {
+                out.push(0x2Eu8)
+            }
+            start = pos + 1u64
+        }
+        pos += 1u64
+    }
+    true
+}
+
+/// Convert a UTF-8 domain name to ASCII Punycode (`xn--...`) form.
+pub fn domain_to_ascii(domain: [u8]) -> str fails { PslError } {
+    let out: Vec<u8> = Vec.with_capacity<u8>(domain.len() + 16u64)
+    if !domain_to_ascii_into(domain, mut out) {
+        fail .InvalidRule { line: 0u64, offset: 0u64 }
+    }
+    bytes_to_str(out.view_of())?
+}
+
+/// Convert a Punycode (`xn--...`) domain name back to UTF-8 Unicode form.
+pub fn domain_to_unicode(domain: [u8]) -> str fails { PslError } {
+    let out: Vec<u8> = Vec.with_capacity<u8>(domain.len())
+    let n: u64 = domain.len()
+    let start: u64 = 0u64
+    let pos: u64 = 0u64
+    while pos <= n {
+        if pos == n || domain[pos] == 0x2Eu8 {
+            if pos > start {
+                if !label_to_unicode(domain[start..pos], mut out) {
+                    fail .InvalidRule { line: 0u64, offset: start }
+                }
+            }
+            if pos < n {
+                out.push(0x2Eu8)
+            }
+            start = pos + 1u64
+        }
+        pos += 1u64
+    }
+    bytes_to_str(out.view_of())?
+}

@@ -1,0 +1,381 @@
+/// Errors, section enums, parser options, and zero-allocation ASCII/UTF-8 byte helpers
+/// for the Mozilla Public Suffix List (`public_suffix`).
+namespace public_suffix
+
+/// Official Mozilla Public Suffix List download URL.
+pub const LIST_URL: str = "https://publicsuffix.org/list/public_suffix_list.dat"
+
+/// Errors produced when parsing a Mozilla Public Suffix List or encoding/decoding Punycode.
+@derive(Copy, Eq, Show)
+pub enum PslError {
+    /// A rule contained an empty label (e.g. `.com`, `com.`, or `a..b`).
+    EmptyLabel { pub line: u64, pub offset: u64 }
+    /// An exception rule (`!`) appeared without a parent label (e.g. `!com`).
+    ExceptionAtFirstLabel { pub line: u64, pub offset: u64 }
+    /// The input did not contain any valid Public Suffix List rules.
+    InvalidList
+    /// A rule could not be parsed or converted (e.g. bare `!` or invalid Punycode).
+    InvalidRule { pub line: u64, pub offset: u64 }
+    /// The provided Public Suffix List byte buffer is not valid UTF-8.
+    ListNotUtf8Encoded { pub offset: u64 }
+}
+
+/// Section classification of a known Public Suffix List rule.
+@derive(Copy, Eq, Show)
+pub enum SectionType {
+    /// Official ICANN / IANA delegated suffix (`// ===BEGIN ICANN DOMAINS===`).
+    Icann
+    /// Privately submitted suffix (`// ===BEGIN PRIVATE DOMAINS===`).
+    Private
+}
+
+/// Stable numeric code for a [[SectionType]] (`1` = `Icann`, `2` = `Private`).
+@inline(always)
+pub fn SectionType.code(t: SectionType) -> u8 {
+    match t {
+        .Icann => 1u8,
+        .Private => 2u8,
+    }
+}
+
+/// Numeric code for an optional [[SectionType]] (`0` = `None`, `1` = `Icann`, `2` = `Private`).
+@inline(always)
+pub fn section_code(opt: Option<SectionType>) -> u8 {
+    match opt {
+        .None => 0u8,
+        .Some(t) => t.code(),
+    }
+}
+
+/// Filter selecting which PSL sections participate in a lookup.
+@derive(Copy, Eq, Show)
+pub enum SectionFilter {
+    /// Match both ICANN and Private rules (default PSL behavior).
+    All
+    /// Match only ICANN rules (ignoring Private rules).
+    IcannOnly
+    /// Match only Private rules (ignoring ICANN rules).
+    PrivateOnly
+}
+
+/// Configuration controlling how [[List.parse_with]] parses a Public Suffix List document.
+@derive(Copy, Eq, Show)
+pub struct ParseOptions {
+    /// Require `BEGIN ICANN DOMAINS` / `BEGIN PRIVATE DOMAINS` section headers before rules.
+    pub require_section_headers: bool
+    /// Section assigned to rules when `require_section_headers` is `false`.
+    pub default_section: SectionType
+    /// When `true`, also index RFC 3492 Punycode (`xn--...`) A-label equivalents of non-ASCII rules.
+    pub generate_punycode: bool
+    /// Validate that the input bytes are well-formed UTF-8 before parsing.
+    pub validate_utf8: bool
+    /// Stop accepting rules after `END ICANN DOMAINS` / `END PRIVATE DOMAINS` until the next `BEGIN`.
+    pub respect_end_markers: bool
+}
+
+/// Standard Mozilla PSL parsing options (section headers required, UTF-8 validated, fast ASCII/UTF-8).
+@inline(always)
+pub fn ParseOptions.standard() -> ParseOptions {
+    ParseOptions {
+        require_section_headers: true,
+        default_section: .Icann,
+        generate_punycode: false,
+        validate_utf8: true,
+        respect_end_markers: true,
+    }
+}
+
+/// Standard Mozilla PSL parsing options with RFC 3492 Punycode A-label generation enabled
+/// (matching the `punycode` feature of `publicsuffix 2.3.0`).
+@inline(always)
+pub fn ParseOptions.with_punycode() -> ParseOptions {
+    ParseOptions {
+        require_section_headers: true,
+        default_section: .Icann,
+        generate_punycode: true,
+        validate_utf8: true,
+        respect_end_markers: true,
+    }
+}
+
+/// Parse bare rule lists without `BEGIN ... DOMAINS` headers, assigning them to `SectionType.Icann`.
+@inline(always)
+pub fn ParseOptions.raw_icann() -> ParseOptions {
+    ParseOptions {
+        require_section_headers: false,
+        default_section: .Icann,
+        generate_punycode: false,
+        validate_utf8: true,
+        respect_end_markers: true,
+    }
+}
+
+/// Parse bare rule lists without `BEGIN ... DOMAINS` headers, assigning them to `SectionType.Private`.
+@inline(always)
+pub fn ParseOptions.raw_private() -> ParseOptions {
+    ParseOptions {
+        require_section_headers: false,
+        default_section: .Private,
+        generate_punycode: false,
+        validate_utf8: true,
+        respect_end_markers: true,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Zero-allocation ASCII / UTF-8 helpers
+// ---------------------------------------------------------------------------
+
+/// Lowercase a single ASCII byte (`'A'..'Z'` -> `'a'..'z'`), leaving all other bytes unchanged.
+@inline(always)
+pub fn ascii_lower(b: u8) -> u8 {
+    if b >= 0x41u8 && b <= 0x5Au8 {
+        b + 0x20u8
+    } else {
+        b
+    }
+}
+
+/// Return `true` if `b` is ASCII whitespace (space, tab, LF, VT, FF, CR).
+@inline(always)
+pub fn is_ascii_ws(b: u8) -> bool {
+    b == 0x20u8 || b == 0x09u8 || b == 0x0Au8 || b == 0x0Du8 || b == 0x0Bu8 || b == 0x0Cu8
+}
+
+/// Return `bytes` without a single trailing `'.'` byte if one is present.
+@inline(always)
+pub fn strip_trailing_dot(bytes: [u8]) -> [u8] from { bytes } {
+    let n: u64 = bytes.len()
+    if n > 0u64 && bytes[n - 1u64] == 0x2Eu8 {
+        bytes[0u64..(n - 1u64)]
+    } else {
+        bytes
+    }
+}
+
+/// Return `true` if `a` and `b` have identical length and exact byte content.
+@inline
+pub fn bytes_eq(a: [u8], b: [u8]) -> bool {
+    let n: u64 = a.len()
+    if n != b.len() {
+        return false
+    }
+    let i: u64 = 0u64
+    while i < n {
+        if a[i] != b[i] {
+            return false
+        }
+        i += 1u64
+    }
+    true
+}
+
+/// Return `true` if `a` and `b` match ASCII case-insensitively with exact length.
+@inline
+pub fn bytes_eq_ci(a: [u8], b: [u8]) -> bool {
+    let n: u64 = a.len()
+    if n != b.len() {
+        return false
+    }
+    let i: u64 = 0u64
+    while i < n {
+        if ascii_lower(a[i]) != ascii_lower(b[i]) {
+            return false
+        }
+        i += 1u64
+    }
+    true
+}
+
+/// Return `true` if `a` and `b` match byte-for-byte ignoring a single trailing `'.'` on either side.
+@inline
+pub fn bytes_eq_ignore_dot(a: [u8], b: [u8], case_insensitive: bool) -> bool {
+    let sa: [u8] = strip_trailing_dot(a)
+    let sb: [u8] = strip_trailing_dot(b)
+    let n: u64 = sa.len()
+    if n != sb.len() {
+        return false
+    }
+    let i: u64 = 0u64
+    if case_insensitive {
+        while i < n {
+            if ascii_lower(sa[i]) != ascii_lower(sb[i]) {
+                return false
+            }
+            i += 1u64
+        }
+    } else {
+        while i < n {
+            if sa[i] != sb[i] {
+                return false
+            }
+            i += 1u64
+        }
+    }
+    true
+}
+
+/// Validate UTF-8 over `data` with 0 heap allocations and an 8-byte SWAR ASCII fast path.
+/// Returns `.None` when `data` is valid UTF-8, or `.Some(offset)` for the first invalid byte.
+@inline
+@overflow(wrap)
+pub fn validate_utf8_offset(data: [u8]) -> Option<u64> {
+    let n: u64 = data.len()
+    let i: u64 = 0u64
+    while i < n {
+        // Fast 8-byte ASCII chunk skip.
+        while i + 8u64 <= n {
+            let word: u64 = std.bytes.load_u64_le(data, i)
+            if (word & 0x8080_8080_8080_8080u64) != 0u64 {
+                break
+            }
+            i += 8u64
+        }
+        if i >= n {
+            break
+        }
+        let b0: u8 = data[i]
+        if b0 < 0x80u8 {
+            i += 1u64
+            continue
+        }
+        if b0 >= 0xC2u8 && b0 <= 0xDFu8 {
+            if i + 1u64 >= n {
+                return .Some(i)
+            }
+            let b1: u8 = data[i + 1u64]
+            if (b1 & 0xC0u8) != 0x80u8 {
+                return .Some(i)
+            }
+            i += 2u64
+            continue
+        }
+        if b0 >= 0xE0u8 && b0 <= 0xEFu8 {
+            if i + 2u64 >= n {
+                return .Some(i)
+            }
+            let b1: u8 = data[i + 1u64]
+            let b2: u8 = data[i + 2u64]
+            if (b1 & 0xC0u8) != 0x80u8 || (b2 & 0xC0u8) != 0x80u8 {
+                return .Some(i)
+            }
+            if b0 == 0xE0u8 && b1 < 0xA0u8 {
+                return .Some(i)
+            }
+            if b0 == 0xEDu8 && b1 >= 0xA0u8 {
+                return .Some(i)
+            }
+            i += 3u64
+            continue
+        }
+        if b0 >= 0xF0u8 && b0 <= 0xF4u8 {
+            if i + 3u64 >= n {
+                return .Some(i)
+            }
+            let b1: u8 = data[i + 1u64]
+            let b2: u8 = data[i + 2u64]
+            let b3: u8 = data[i + 3u64]
+            if (b1 & 0xC0u8) != 0x80u8 || (b2 & 0xC0u8) != 0x80u8 || (b3 & 0xC0u8) != 0x80u8 {
+                return .Some(i)
+            }
+            if b0 == 0xF0u8 && b1 < 0x90u8 {
+                return .Some(i)
+            }
+            if b0 == 0xF4u8 && b1 > 0x8Fu8 {
+                return .Some(i)
+            }
+            i += 4u64
+            continue
+        }
+        return .Some(i)
+    }
+    .None
+}
+
+/// Validate a domain/hostname byte slice with 0 heap allocations.
+///
+/// Rejects:
+/// - empty input (`""`)
+/// - leading dot (`"."`, `".com"`, `".example.com"`)
+/// - empty interior or doubled trailing labels (`"a..b"`, `"example..com"`, `"example.com.."`)
+/// - ASCII control / whitespace bytes (`<= 0x20` or `0x7F`)
+/// - invalid UTF-8 sequences
+///
+/// Accepts single trailing dot FQDNs (`"example.com."`), uppercase ASCII (`"Example.COM"`),
+/// DNS service labels (`"_tcp.example.com."`), and valid UTF-8 IDN labels (`"食狮.中国"`).
+@inline
+pub fn is_valid_host(name: [u8]) -> bool {
+    let n: u64 = name.len()
+    if n == 0u64 {
+        return false
+    }
+    let first: u8 = name[0u64]
+    if first == 0x2Eu8 || first <= 0x20u8 || first == 0x7Fu8 {
+        return false
+    }
+    let prev_dot: bool = false
+    let has_non_ascii: bool = first >= 0x80u8
+    let i: u64 = 1u64
+    while i < n {
+        let b: u8 = name[i]
+        if b == 0x2Eu8 {
+            if prev_dot {
+                return false
+            }
+            prev_dot = true
+        } else {
+            if b <= 0x20u8 || b == 0x7Fu8 {
+                return false
+            }
+            if b >= 0x80u8 {
+                has_non_ascii = true
+            }
+            prev_dot = false
+        }
+        i += 1u64
+    }
+    if has_non_ascii {
+        return validate_utf8_offset(name).is_none()
+    }
+    true
+}
+
+/// Search `haystack[start..end]` for `needle` with 0 heap allocations.
+@inline
+pub fn slice_contains(haystack: [u8], start: u64, end: u64, needle: [u8]) -> bool {
+    let nlen: u64 = needle.len()
+    if nlen == 0u64 {
+        return true
+    }
+    if end < start || end - start < nlen {
+        return false
+    }
+    let first: u8 = needle[0u64]
+    let limit: u64 = end - nlen
+    let i: u64 = start
+    while i <= limit {
+        if haystack[i] == first {
+            let j: u64 = 1u64
+            let ok: bool = true
+            while j < nlen {
+                if haystack[i + j] != needle[j] {
+                    ok = false
+                    break
+                }
+                j += 1u64
+            }
+            if ok {
+                return true
+            }
+        }
+        i += 1u64
+    }
+    false
+}
+
+/// Convert a byte slice to an owned `str`, failing with `PslError.ListNotUtf8Encoded` on invalid UTF-8.
+pub fn bytes_to_str(bytes: [u8]) -> str fails { PslError } {
+    std.text.from_utf8_slice(bytes) catch {
+        std.Malformed { .. } => fail .ListNotUtf8Encoded { offset: 0u64 },
+    }
+}

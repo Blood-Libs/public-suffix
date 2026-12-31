@@ -1,0 +1,213 @@
+/// High-level zero-allocation Public Suffix List helpers:
+/// `is_public_suffix`, `is_known_public_suffix`, `is_icann_public_suffix`,
+/// `is_registrable_domain`, `same_site`, `same_site_icann`, and RFC 6265 §5.3 + PSL
+/// `is_cookie_domain_allowed` / `is_cookie_domain_allowed_icann`.
+namespace public_suffix
+
+/// Return `true` if `host` is a valid hostname that is itself a public suffix
+/// (including unlisted single-label TLDs matched via the implicit `*` rule, e.g. `"co.uk"`,
+/// `"com"`, `"github.io"`, `"localhost"`). **0 heap allocations**.
+@inline
+pub fn List.is_public_suffix(list: List, host: [u8]) -> bool {
+    if list.suffix(host) is .Some(s) {
+        return s.bytes.len() == host.len()
+    }
+    false
+}
+
+/// Return `true` if `host` is an explicitly listed public suffix in either the ICANN or Private
+/// section of `list` (excludes unlisted TLDs like `"localhost"`). **0 heap allocations**.
+@inline
+pub fn List.is_known_public_suffix(list: List, host: [u8]) -> bool {
+    if list.suffix(host) is .Some(s) {
+        return s.is_known() && s.bytes.len() == host.len()
+    }
+    false
+}
+
+/// Return `true` if `host` is an explicitly listed ICANN public suffix. **0 heap allocations**.
+@inline
+pub fn List.is_icann_public_suffix(list: List, host: [u8]) -> bool {
+    if list.suffix_icann(host) is .Some(s) {
+        return s.is_icann() && s.bytes.len() == host.len()
+    }
+    false
+}
+
+/// Return `true` if `host` is itself a registrable domain (eTLD+1), with no extra subdomain labels
+/// (e.g. `"example.co.uk"` -> `true`, `"www.example.co.uk"` -> `false`, `"co.uk"` -> `false`).
+/// **0 heap allocations**.
+@inline
+pub fn List.is_registrable_domain(list: List, host: [u8]) -> bool {
+    if list.domain(host) is .Some(d) {
+        return d.bytes.len() == host.len()
+    }
+    false
+}
+
+/// Return `true` if `host_a` and `host_b` share the same registrable domain (eTLD+1, ASCII
+/// case-insensitive, ignoring trailing FQDN dots) across both ICANN and Private rules.
+///
+/// For example:
+/// - `same_site("a.example.co.uk", "b.EXAMPLE.co.uk.")` -> `true`
+/// - `same_site("alice.github.io", "bob.github.io")` -> `false` (`github.io` is a Private suffix)
+/// - `same_site("co.uk", "co.uk")` -> `false` (neither has a registrable domain)
+/// **0 heap allocations**.
+@inline
+pub fn List.same_site(list: List, host_a: [u8], host_b: [u8]) -> bool {
+    let .Some(da) = list.domain(host_a) else {
+        return false
+    }
+    let .Some(db) = list.domain(host_b) else {
+        return false
+    }
+    bytes_eq_ignore_dot(da.bytes, db.bytes, true)
+}
+
+/// Return `true` if `host_a` and `host_b` share the same ICANN-only registrable domain.
+/// **0 heap allocations**.
+@inline
+pub fn List.same_site_icann(list: List, host_a: [u8], host_b: [u8]) -> bool {
+    let .Some(da) = list.domain_icann(host_a) else {
+        return false
+    }
+    let .Some(db) = list.domain_icann(host_b) else {
+        return false
+    }
+    bytes_eq_ignore_dot(da.bytes, db.bytes, true)
+}
+
+/// Return `true` if `host` looks like a dotted-quad IPv4 address (e.g. `127.0.0.1`)
+/// or bracketed IPv6 literal (`[::1]`). Used for RFC 6265 §5.1.3 domain-matching.
+@inline
+priv fn is_ip_literal(host: [u8]) -> bool {
+    let n: u64 = host.len()
+    if n == 0u64 {
+        return false
+    }
+    if host[0u64] == 0x5Bu8 && host[n - 1u64] == 0x5Du8 {
+        return true
+    }
+    // Check dotted-quad IPv4: 4 decimal octets 0..255 separated by 3 `.` bytes.
+    let octets: u64 = 0u64
+    let digits: u64 = 0u64
+    let val: u64 = 0u64
+    let i: u64 = 0u64
+    while i < n {
+        let b: u8 = host[i]
+        if b == 0x2Eu8 {
+            if digits == 0u64 || val > 255u64 {
+                return false
+            }
+            octets += 1u64
+            digits = 0u64
+            val = 0u64
+        } else if b >= 0x30u8 && b <= 0x39u8 {
+            digits += 1u64
+            if digits > 3u64 {
+                return false
+            }
+            val = val * 10u64 + (b - 0x30u8).to_u64()
+        } else {
+            return false
+        }
+        i += 1u64
+    }
+    octets == 3u64 && digits > 0u64 && val <= 255u64
+}
+
+/// RFC 6265 §5.1.3 domain-matching check (case-insensitive ASCII, no trailing dots).
+@inline
+priv fn rfc6265_domain_matches(req: [u8], dom: [u8]) -> bool {
+    if bytes_eq_ci(req, dom) {
+        return true
+    }
+    // IP literals never subdomain-match (only exact match above is permitted).
+    if is_ip_literal(req) {
+        return false
+    }
+    let rlen: u64 = req.len()
+    let dlen: u64 = dom.len()
+    if rlen <= dlen {
+        return false
+    }
+    let prefix_end: u64 = rlen - dlen
+    if req[prefix_end - 1u64] != 0x2Eu8 {
+        return false
+    }
+    bytes_eq_ci(req[prefix_end..rlen], dom)
+}
+
+/// Internal RFC 6265 §5.3 + PSL cookie `Domain` attribute check (`0` heap allocations).
+@inline
+priv fn List.cookie_domain_allowed_impl(
+    list: List,
+    request_host: [u8],
+    cookie_domain: [u8],
+    filter: SectionFilter,
+) -> bool {
+    if !is_valid_host(request_host) {
+        return false
+    }
+    // RFC 6265 §5.2.3: strip a single optional leading `.` from the `Domain` attribute value.
+    let cd_raw: [u8] = if cookie_domain.len() > 0u64 && cookie_domain[0u64] == 0x2Eu8 {
+        cookie_domain[1u64..cookie_domain.len()]
+    } else {
+        cookie_domain
+    }
+    if !is_valid_host(cd_raw) {
+        return false
+    }
+
+    // Reject trailing-dot cookie domains unless request_host also matches cleanly;
+    // normalize trailing `.` for comparison while preserving PSL check.
+    let req_norm: [u8] = strip_trailing_dot(request_host)
+    let cd_norm: [u8] = strip_trailing_dot(cd_raw)
+    if req_norm.len() == 0u64 || cd_norm.len() == 0u64 {
+        return false
+    }
+
+    // RFC 6265 §5.3 step 5:
+    // If `cookie_domain` is a public suffix, allow ONLY if it equals `request_host` verbatim
+    // (making it host-only); reject supercookies like `Domain=co.uk` for `app.co.uk`.
+    let suf_opt: Option<Suffix> = match filter {
+        .All => list.suffix(cd_norm),
+        .IcannOnly => list.suffix_icann(cd_norm),
+        .PrivateOnly => list.suffix_private(cd_norm),
+    }
+    if suf_opt is .Some(s) {
+        if s.bytes.len() == cd_norm.len() {
+            return bytes_eq_ci(req_norm, cd_norm)
+        }
+    }
+
+    // Otherwise require RFC 6265 §5.1.3 domain-matching.
+    rfc6265_domain_matches(req_norm, cd_norm)
+}
+
+/// Validate whether `request_host` is allowed to set a cookie with `Domain=<cookie_domain>`
+/// according to **RFC 6265 §5.3 + Mozilla Public Suffix List** (ICANN + Private rules).
+///
+/// Prevents supercookies on multi-label public suffixes (`co.uk`, `com.br`, `github.io`,
+/// `*.compute.amazonaws.com`, etc.), directly closing the multi-label PSL gap documented in
+/// HTTP cookie jars. **0 heap allocations**.
+@inline
+pub fn List.is_cookie_domain_allowed(
+    list: List,
+    request_host: [u8],
+    cookie_domain: [u8],
+) -> bool {
+    list.cookie_domain_allowed_impl(request_host, cookie_domain, .All)
+}
+
+/// Same as [[List.is_cookie_domain_allowed]], consulting **only ICANN rules** (allowing cookies
+/// scoped to Private suffixes such as `github.io` when ICANN-only isolation is desired).
+/// **0 heap allocations**.
+@inline
+pub fn List.is_cookie_domain_allowed_icann(
+    list: List,
+    request_host: [u8],
+    cookie_domain: [u8],
+) -> bool {
+    list.cookie_domain_allowed_impl(request_host, cookie_domain, .IcannOnly)
+}

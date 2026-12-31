@@ -1,0 +1,214 @@
+/// Public result types for Mozilla Public Suffix List queries: [[SuffixInfo]], [[Suffix]],
+/// [[Domain]], and [[ListStats]].
+///
+/// Both [[Suffix]] (24 bytes) and [[Domain]] (40 bytes) are `@derive(Copy)` zero-allocation
+/// views borrowing directly from the caller's input hostname slice (`from { name }`).
+namespace public_suffix
+
+/// Low-level suffix length and section metadata returned by [[List.find_info]].
+@derive(Copy, Eq, Show)
+pub struct SuffixInfo {
+    /// Byte length of the matched public suffix (excluding any trailing FQDN `.`).
+    pub len: u64
+    /// PSL section of the matched rule (`.None` when matched only by the implicit `*` rule).
+    pub section: Option<SectionType>
+}
+
+/// Return `true` when the suffix matched an explicit rule in the list (ICANN or Private).
+@inline(always)
+pub fn SuffixInfo.is_known(info: SuffixInfo) -> bool {
+    info.section.is_some()
+}
+
+/// A matched public suffix borrowing directly from the input domain bytes (`0` heap allocations).
+@derive(Copy)
+pub struct Suffix {
+    /// Raw slice of the input hostname containing the matched public suffix (including trailing `.` if FQDN).
+    pub bytes: [u8]
+    /// `true` when the input hostname ended with a trailing `.` (FQDN).
+    pub fqdn: bool
+    /// PSL section of the matched rule, or `.None` if matched only via the implicit wildcard `*`.
+    pub section: Option<SectionType>
+}
+
+/// Borrow the suffix bytes directly from the input hostname.
+@inline(always)
+pub fn Suffix.as_bytes(s: Suffix) -> [u8] from { s } {
+    s.bytes
+}
+
+/// Return `true` if the suffix came from an FQDN (ends with `.`).
+@inline(always)
+pub fn Suffix.is_fqdn(s: Suffix) -> bool {
+    s.fqdn
+}
+
+/// Return the PSL section (`Icann` or `Private`), or `.None` for an unlisted TLD (implicit `*`).
+@inline(always)
+pub fn Suffix.typ(s: Suffix) -> Option<SectionType> {
+    s.section
+}
+
+/// Return `true` if the suffix matched an explicit rule in the PSL (ICANN or Private).
+@inline(always)
+pub fn Suffix.is_known(s: Suffix) -> bool {
+    s.section.is_some()
+}
+
+/// Return `true` if the suffix matched an ICANN section rule.
+@inline(always)
+pub fn Suffix.is_icann(s: Suffix) -> bool {
+    s.section is .Some(.Icann)
+}
+
+/// Return `true` if the suffix matched a Private section rule.
+@inline(always)
+pub fn Suffix.is_private(s: Suffix) -> bool {
+    s.section is .Some(.Private)
+}
+
+/// Return a copy of `s` with any trailing `.` removed.
+@inline(always)
+pub fn Suffix.trim(s: Suffix) -> Suffix from { s } {
+    if s.fqdn && s.bytes.len() > 0u64 {
+        Suffix {
+            bytes: s.bytes[0u64..(s.bytes.len() - 1u64)],
+            fqdn: false,
+            section: s.section,
+        }
+    } else {
+        s
+    }
+}
+
+/// Compare the suffix against `other`, ignoring a single trailing `.` on either side (case-sensitive).
+@inline(always)
+pub fn Suffix.eq_bytes(s: Suffix, other: [u8]) -> bool {
+    bytes_eq_ignore_dot(s.bytes, other, false)
+}
+
+/// Compare the suffix against `other`, ignoring a single trailing `.` and ASCII case.
+@inline(always)
+pub fn Suffix.eq_ci(s: Suffix, other: [u8]) -> bool {
+    bytes_eq_ignore_dot(s.bytes, other, true)
+}
+
+/// Allocate an owned UTF-8 `str` copy of the suffix bytes.
+pub fn Suffix.to_str(s: Suffix) -> str fails { PslError } {
+    bytes_to_str(s.bytes)?
+}
+
+/// A registrable domain (eTLD+1) borrowing directly from the input domain bytes (`0` heap allocations).
+@derive(Copy)
+pub struct Domain {
+    /// Raw slice of the input hostname containing the registrable domain (including trailing `.` if FQDN).
+    pub bytes: [u8]
+    /// The public suffix portion of this registrable domain.
+    pub suffix_data: Suffix
+}
+
+/// Borrow the registrable domain bytes directly from the input hostname.
+@inline(always)
+pub fn Domain.as_bytes(d: Domain) -> [u8] from { d } {
+    d.bytes
+}
+
+/// Return the [[Suffix]] portion of this registrable domain.
+@inline(always)
+pub fn Domain.suffix(d: Domain) -> Suffix from { d } {
+    d.suffix_data
+}
+
+/// Borrow the single registrable label immediately preceding the public suffix
+/// (e.g. `"example"` for `"example.co.uk"`).
+@inline(always)
+pub fn Domain.root_label(d: Domain) -> [u8] from { d } {
+    let dlen: u64 = d.bytes.len()
+    let slen: u64 = d.suffix_data.bytes.len()
+    if dlen > slen + 1u64 {
+        d.bytes[0u64..(dlen - slen - 1u64)]
+    } else {
+        d.bytes[0u64..0u64]
+    }
+}
+
+/// Return `true` if the domain came from an FQDN (ends with `.`).
+@inline(always)
+pub fn Domain.is_fqdn(d: Domain) -> bool {
+    d.suffix_data.fqdn
+}
+
+/// Return the PSL section of the domain's public suffix.
+@inline(always)
+pub fn Domain.typ(d: Domain) -> Option<SectionType> {
+    d.suffix_data.section
+}
+
+/// Return `true` if the domain's public suffix is explicitly listed in the PSL.
+@inline(always)
+pub fn Domain.is_known(d: Domain) -> bool {
+    d.suffix_data.is_known()
+}
+
+/// Return `true` if the domain's public suffix is in the ICANN section.
+@inline(always)
+pub fn Domain.is_icann(d: Domain) -> bool {
+    d.suffix_data.is_icann()
+}
+
+/// Return `true` if the domain's public suffix is in the Private section.
+@inline(always)
+pub fn Domain.is_private(d: Domain) -> bool {
+    d.suffix_data.is_private()
+}
+
+/// Return a copy of `d` with any trailing `.` removed from both domain and suffix.
+@inline(always)
+pub fn Domain.trim(d: Domain) -> Domain from { d } {
+    if d.suffix_data.fqdn && d.bytes.len() > 0u64 {
+        Domain {
+            bytes: d.bytes[0u64..(d.bytes.len() - 1u64)],
+            suffix_data: d.suffix_data.trim(),
+        }
+    } else {
+        d
+    }
+}
+
+/// Compare the registrable domain against `other`, ignoring a single trailing `.` (case-sensitive).
+@inline(always)
+pub fn Domain.eq_bytes(d: Domain, other: [u8]) -> bool {
+    bytes_eq_ignore_dot(d.bytes, other, false)
+}
+
+/// Compare the registrable domain against `other`, ignoring a single trailing `.` and ASCII case.
+@inline(always)
+pub fn Domain.eq_ci(d: Domain, other: [u8]) -> bool {
+    bytes_eq_ignore_dot(d.bytes, other, true)
+}
+
+/// Allocate an owned UTF-8 `str` copy of the registrable domain bytes.
+pub fn Domain.to_str(d: Domain) -> str fails { PslError } {
+    bytes_to_str(d.bytes)?
+}
+
+/// Summary statistics for a compiled [[List]].
+@derive(Copy, Eq, Show)
+pub struct ListStats {
+    /// Total number of rules inserted (including Punycode aliases when enabled).
+    pub total_rules: u64
+    /// Number of ICANN rules inserted.
+    pub icann_rules: u64
+    /// Number of Private rules inserted.
+    pub private_rules: u64
+    /// Number of wildcard (`*`) rules inserted.
+    pub wildcard_rules: u64
+    /// Number of exception (`!`) rules inserted.
+    pub exception_rules: u64
+    /// Total number of trie nodes allocated (including the root node `0`).
+    pub node_count: u64
+    /// Capacity (slot count) of the flat edge hash table.
+    pub table_capacity: u64
+    /// Total bytes stored in the contiguous label pool.
+    pub label_bytes: u64
+}

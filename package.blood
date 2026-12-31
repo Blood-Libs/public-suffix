@@ -1,0 +1,10 @@
+/// Pure Blood zero-allocation Mozilla Public Suffix List (PSL) parser, flat reversed-label
+/// trie lookup engine, RFC 3492 Punycode codec, and RFC 6265 cookie-domain / same-site helpers.
+/// Zero capabilities (`caps: []`), zero `unsafe`, zero external dependencies (`std` only),
+/// freestanding `wasm32-unknown-unknown` compatible (`0` host imports).
+Package {
+    name: "public_suffix"
+    version: "0.1.0"
+    src: "."
+    caps: []
+}

@@ -1,0 +1,392 @@
+/// Zero-allocation `@budget(max_heap_allocs: 0)` proofs for all query paths and helpers,
+/// `std.Tape` property tests for algebraic PSL invariants, Punycode round-trips, and
+/// arbitrary-byte zero-trap fuzz tests.
+namespace public_suffix
+
+// ---------------------------------------------------------------------------
+// 1. `@budget(max_heap_allocs: 0)` Proofs
+// ---------------------------------------------------------------------------
+
+@budget(max_heap_allocs: 0)
+@overflow(wrap)
+priv fn zero_alloc_suffix_and_domain_batch(list: List) -> u64 {
+    let hosts: [str; 14] = [
+        "www.example.co.uk",
+        "WWW.Example.CO.UK.",
+        "alice.github.io",
+        "ec2-1-2-3-4.us-east-1.compute.amazonaws.com",
+        "www.city.kobe.jp",
+        "b.c.kobe.jp",
+        "www.ck",
+        "a.b.test.ck",
+        "test.k12.ak.us",
+        "example.unlistedtld",
+        "co.uk",
+        ".example.com",
+        "a..b.com",
+        "",
+    ]
+    let acc: u64 = 0xcbf2_9ce4_8422_2325u64
+    let i: u64 = 0u64
+    while i < 14u64 {
+        let h: str = hosts[i]
+        if list.suffix(h) is .Some(s) {
+            acc = (acc ^ s.as_bytes().len() ^ section_code(s.typ()).to_u64()) * 0x0100_0000_01b3u64
+            if s.is_fqdn() {
+                acc = acc ^ s.trim().as_bytes().len()
+            }
+        }
+        if list.domain(h) is .Some(d) {
+            acc = (acc ^ d.as_bytes().len() ^ d.root_label().len()) * 0x0100_0000_01b3u64
+        }
+        i += 1u64
+    }
+    acc
+}
+
+@budget(max_heap_allocs: 0)
+@overflow(wrap)
+priv fn zero_alloc_icann_and_private_filters(list: List) -> u64 {
+    let acc: u64 = 0u64
+    if list.suffix_icann("alice.github.io") is .Some(s) {
+        acc = (acc * 31u64) ^ s.as_bytes().len()
+    }
+    if list.domain_icann("alice.github.io") is .Some(d) {
+        acc = (acc * 31u64) ^ d.as_bytes().len()
+    }
+    if list.suffix_icann("ec2.us-east-1.compute.amazonaws.com") is .Some(s) {
+        acc = (acc * 31u64) ^ s.as_bytes().len()
+    }
+    if list.domain_icann("ec2.us-east-1.compute.amazonaws.com") is .Some(d) {
+        acc = (acc * 31u64) ^ d.as_bytes().len()
+    }
+    if list.suffix_private("alice.github.io") is .Some(s) {
+        acc = (acc * 31u64) ^ s.as_bytes().len()
+    }
+    if list.domain_private("alice.github.io") is .Some(d) {
+        acc = (acc * 31u64) ^ d.as_bytes().len()
+    }
+    acc
+}
+
+@budget(max_heap_allocs: 0)
+priv fn zero_alloc_high_level_helpers(list: List) -> u64 {
+    let score: u64 = 0u64
+    if list.is_public_suffix("co.uk") { score += 1u64 }
+    if list.is_known_public_suffix("github.io") { score += 2u64 }
+    if list.is_icann_public_suffix("co.uk") { score += 4u64 }
+    if list.is_registrable_domain("example.co.uk") { score += 8u64 }
+    if list.same_site("a.example.co.uk", "B.EXAMPLE.CO.UK.") { score += 16u64 }
+    if !list.same_site("alice.github.io", "bob.github.io") { score += 32u64 }
+    if list.same_site_icann("alice.github.io", "bob.github.io") { score += 64u64 }
+    if list.is_cookie_domain_allowed("api.example.co.uk", ".example.co.uk") { score += 128u64 }
+    if !list.is_cookie_domain_allowed("api.example.co.uk", ".co.uk") { score += 256u64 }
+    if !list.is_cookie_domain_allowed("alice.github.io", "github.io") { score += 512u64 }
+    if list.is_cookie_domain_allowed_icann("alice.github.io", "github.io") { score += 1024u64 }
+    score
+}
+
+@budget(max_heap_allocs: 0)
+priv fn zero_alloc_validators() -> u64 {
+    let ok: u64 = 0u64
+    if is_valid_host("www.example.co.uk.") { ok += 1u64 }
+    if is_valid_host("食狮.中国") { ok += 2u64 }
+    if !is_valid_host(".example.com") { ok += 4u64 }
+    if !is_valid_host("a..b.com") { ok += 8u64 }
+    if validate_utf8_offset("long.ascii.domain.name.for.swar.fast.path.example.com").is_none() {
+        ok += 16u64
+    }
+    ok
+}
+
+test "budget_zero_alloc_suffix_and_domain_queries" {
+    let list: List = List.parse_str(OFFICIAL_TEST_PSL)?
+    let acc: u64 = zero_alloc_suffix_and_domain_batch(list)
+    assert acc != 0u64
+}
+
+test "budget_zero_alloc_icann_and_private_filters" {
+    let list: List = List.parse_str(OFFICIAL_TEST_PSL)?
+    let acc: u64 = zero_alloc_icann_and_private_filters(list)
+    assert acc != 0u64
+}
+
+test "budget_zero_alloc_high_level_helpers" {
+    let list: List = List.parse_str(OFFICIAL_TEST_PSL)?
+    assert zero_alloc_high_level_helpers(list) == 2047u64
+}
+
+test "budget_zero_alloc_validators" {
+    assert zero_alloc_validators() == 31u64
+}
+
+// ---------------------------------------------------------------------------
+// 2. `std.Tape` Property Tests — Algebraic PSL & Normalization Invariants
+// ---------------------------------------------------------------------------
+
+priv fn pick_label(mut t: std.Tape) -> str {
+    let labels: [str; 24] = [
+        "com", "uk", "co", "jp", "kobe", "city", "ck", "www",
+        "mm", "us", "ak", "k12", "io", "github", "dev", "pages",
+        "amazonaws", "compute", "us-east-1", "example", "api", "sub", "unlisted", "node",
+    ]
+    let idx: u64 = t.pick(24u64)
+    labels[idx].clone()
+}
+
+priv fn build_random_host(mut t: std.Tape, max_labels: u64) -> Vec<u8> {
+    let cnt: u64 = 1u64 + t.pick(max_labels)
+    let out: Vec<u8> = Vec.with_capacity<u8>(64u64)
+    let i: u64 = 0u64
+    while i < cnt {
+        if i > 0u64 {
+            out.push(0x2Eu8)
+        }
+        let lbl: str = pick_label(mut t)
+        let k: u64 = 0u64
+        while k < lbl.len() {
+            out.push(lbl.byte(k))
+            k += 1u64
+        }
+        i += 1u64
+    }
+    out
+}
+
+test "prop_domain_suffix_algebraic_invariants" (seed: u64, mut t: std.Tape) {
+    let _ = seed
+    let list: List = List.parse_str(OFFICIAL_TEST_PSL)?
+    let trial: u64 = 0u64
+    while trial < 20u64 {
+        let host: Vec<u8> = build_random_host(mut t, 6u64)
+        let hv: [u8] = host.view_of()
+        let suf_opt: Option<Suffix> = list.suffix(hv)
+        let dom_opt: Option<Domain> = list.domain(hv)
+        // Every non-empty valid hostname has a suffix (via explicit rule or implicit `*`).
+        let .Some(s) = suf_opt else {
+            assert false
+            return
+        }
+        assert list.is_public_suffix(s.as_bytes())
+        if dom_opt is .Some(d) {
+            assert d.suffix().eq_bytes(s.as_bytes())
+            assert d.suffix().typ() == s.typ()
+            assert d.as_bytes().len() >= s.as_bytes().len() + 2u64
+            assert d.root_label().len() >= 1u64
+            assert list.is_registrable_domain(d.as_bytes())
+            assert !list.is_public_suffix(hv)
+            assert list.same_site(hv, d.as_bytes())
+            assert list.same_site(d.as_bytes(), hv)
+            // A subdomain MUST NOT be allowed to set a cookie for its own public suffix.
+            assert !list.is_cookie_domain_allowed(hv, s.as_bytes())
+            // A host IS allowed to set a cookie for its registrable domain.
+            assert list.is_cookie_domain_allowed(hv, d.as_bytes())
+        } else {
+            assert list.is_public_suffix(hv)
+            assert !list.is_registrable_domain(hv)
+        }
+        trial += 1u64
+    }
+}
+
+test "prop_ascii_case_invariance" (seed: u64, mut t: std.Tape) {
+    let _ = seed
+    let list: List = List.parse_str(OFFICIAL_TEST_PSL)?
+    let trial: u64 = 0u64
+    while trial < 20u64 {
+        let lower: Vec<u8> = build_random_host(mut t, 5u64)
+        let mixed: Vec<u8> = Vec.with_capacity<u8>(lower.len())
+        let i: u64 = 0u64
+        while i < lower.len() {
+            let b: u8 = lower[i]
+            if b >= 0x61u8 && b <= 0x7Au8 && t.pick(2u64) == 1u64 {
+                mixed.push(b - 0x20u8)
+            } else {
+                mixed.push(b)
+            }
+            i += 1u64
+        }
+        let .Some(s1) = list.suffix(lower.view_of()) else { assert false; return }
+        let .Some(s2) = list.suffix(mixed.view_of()) else { assert false; return }
+        assert s1.typ() == s2.typ()
+        assert s1.is_known() == s2.is_known()
+        assert s1.eq_ci(s2.as_bytes())
+
+        let d1_opt: Option<Domain> = list.domain(lower.view_of())
+        let d2_opt: Option<Domain> = list.domain(mixed.view_of())
+        assert d1_opt.is_some() == d2_opt.is_some()
+        if d1_opt is .Some(d1) {
+            let .Some(d2) = d2_opt else { assert false; return }
+            assert d1.eq_ci(d2.as_bytes())
+            assert list.same_site(lower.view_of(), mixed.view_of())
+        }
+        trial += 1u64
+    }
+}
+
+test "prop_fqdn_trailing_dot_invariance" (seed: u64, mut t: std.Tape) {
+    let _ = seed
+    let list: List = List.parse_str(OFFICIAL_TEST_PSL)?
+    let trial: u64 = 0u64
+    while trial < 20u64 {
+        let base: Vec<u8> = build_random_host(mut t, 5u64)
+        let fqdn: Vec<u8> = Vec.with_capacity<u8>(base.len() + 1u64)
+        let i: u64 = 0u64
+        while i < base.len() {
+            fqdn.push(base[i])
+            i += 1u64
+        }
+        fqdn.push(0x2Eu8)
+
+        let .Some(s1) = list.suffix(base.view_of()) else { assert false; return }
+        let .Some(s2) = list.suffix(fqdn.view_of()) else { assert false; return }
+        assert !s1.is_fqdn()
+        assert s2.is_fqdn()
+        assert s1.typ() == s2.typ()
+        assert s2.trim().as_bytes() == s1.as_bytes()
+        assert s2.eq_bytes(s1.as_bytes())
+
+        let d1_opt: Option<Domain> = list.domain(base.view_of())
+        let d2_opt: Option<Domain> = list.domain(fqdn.view_of())
+        assert d1_opt.is_some() == d2_opt.is_some()
+        if d1_opt is .Some(d1) {
+            let .Some(d2) = d2_opt else { assert false; return }
+            assert d2.is_fqdn()
+            assert d2.trim().as_bytes() == d1.as_bytes()
+            assert d2.eq_bytes(d1.as_bytes())
+        }
+        trial += 1u64
+    }
+}
+
+test "prop_icann_suffix_never_longer_than_all_when_icann_present" (seed: u64, mut t: std.Tape) {
+    let _ = seed
+    let list: List = List.parse_str(OFFICIAL_TEST_PSL)?
+    let trial: u64 = 0u64
+    while trial < 20u64 {
+        let host: Vec<u8> = build_random_host(mut t, 5u64)
+        let .Some(s_all) = list.suffix(host.view_of()) else { assert false; return }
+        let .Some(s_icann) = list.suffix_icann(host.view_of()) else { assert false; return }
+        assert !s_icann.is_private()
+        if s_all.is_icann() {
+            assert s_icann.as_bytes() == s_all.as_bytes()
+        }
+        if s_all.is_private() {
+            assert s_icann.as_bytes().len() <= s_all.as_bytes().len()
+        }
+        trial += 1u64
+    }
+}
+
+test "prop_punycode_roundtrip_mixed_unicode" (seed: u64, mut t: std.Tape) {
+    let _ = seed
+    let alphabet: [str; 12] = [
+        "a", "b", "0", "-", "é", "ü", "ñ", "ç", "食", "狮", "中", "国",
+    ]
+    let trial: u64 = 0u64
+    while trial < 20u64 {
+        let len_syms: u64 = 1u64 + t.pick(8u64)
+        let src: Vec<u8> = Vec.with_capacity<u8>(32u64)
+        let i: u64 = 0u64
+        while i < len_syms {
+            let sym: str = alphabet[t.pick(12u64)].clone()
+            let k: u64 = 0u64
+            while k < sym.len() {
+                src.push(sym.byte(k))
+                k += 1u64
+            }
+            i += 1u64
+        }
+        let enc: Vec<u8> = Vec.new<u8>()
+        assert punycode_encode(src.view_of(), mut enc)
+        let dec: Vec<u8> = Vec.new<u8>()
+        assert punycode_decode(enc.view_of(), mut dec)
+        assert dec.view_of() == src.view_of()
+        trial += 1u64
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 3. Zero-Trap Fuzz Tests on Arbitrary Bytes
+// ---------------------------------------------------------------------------
+
+test "fuzz_parse_arbitrary_bytes_zero_traps" (seed: u64, mut t: std.Tape) {
+    let _ = seed
+    let trial: u64 = 0u64
+    let completed: u64 = 0u64
+    while trial < 20u64 {
+        let len: u64 = t.pick(128u64)
+        let buf: Vec<u8> = Vec.with_capacity<u8>(len)
+        let i: u64 = 0u64
+        while i < len {
+            buf.push(t.pick(256u64).to_u8())
+            i += 1u64
+        }
+        let _ = try {
+            let _ = List.parse(buf.view_of())?
+            true
+        } catch {
+            PslError.EmptyLabel { .. }
+            | PslError.ExceptionAtFirstLabel { .. }
+            | PslError.InvalidList
+            | PslError.InvalidRule { .. }
+            | PslError.ListNotUtf8Encoded { .. } => false,
+        }
+        let _ = try {
+            let _ = List.parse_with_punycode(buf.view_of())?
+            true
+        } catch {
+            PslError.EmptyLabel { .. }
+            | PslError.ExceptionAtFirstLabel { .. }
+            | PslError.InvalidList
+            | PslError.InvalidRule { .. }
+            | PslError.ListNotUtf8Encoded { .. } => false,
+        }
+        completed += 1u64
+        trial += 1u64
+    }
+    assert completed == 20u64
+}
+
+test "fuzz_query_and_cookie_arbitrary_bytes_zero_traps" (seed: u64, mut t: std.Tape) {
+    let _ = seed
+    let list: List = List.parse_str(OFFICIAL_TEST_PSL)?
+    let trial: u64 = 0u64
+    while trial < 30u64 {
+        let len: u64 = t.pick(80u64)
+        let buf: Vec<u8> = Vec.with_capacity<u8>(len)
+        let i: u64 = 0u64
+        while i < len {
+            let mode: u64 = t.pick(4u64)
+            let b: u8 = if mode == 0u64 {
+                0x2Eu8
+            } else if mode == 1u64 {
+                (0x61u64 + t.pick(26u64)).to_u8()
+            } else {
+                t.pick(256u64).to_u8()
+            }
+            buf.push(b)
+            i += 1u64
+        }
+        let bv: [u8] = buf.view_of()
+        let _ = list.suffix(bv)
+        let _ = list.domain(bv)
+        let _ = list.suffix_icann(bv)
+        let _ = list.domain_icann(bv)
+        let _ = list.suffix_private(bv)
+        let _ = list.domain_private(bv)
+        let _ = list.suffix_raw(bv)
+        let _ = list.domain_raw(bv)
+        let _ = list.is_public_suffix(bv)
+        let _ = list.is_registrable_domain(bv)
+        let _ = list.same_site(bv, "example.co.uk")
+        let _ = list.is_cookie_domain_allowed(bv, "example.co.uk")
+        let _ = list.is_cookie_domain_allowed("www.example.co.uk", bv)
+        let out_e: Vec<u8> = Vec.new<u8>()
+        let _ = punycode_encode(bv, mut out_e)
+        let out_d: Vec<u8> = Vec.new<u8>()
+        let _ = punycode_decode(bv, mut out_d)
+        trial += 1u64
+    }
+    assert trial == 30u64
+}

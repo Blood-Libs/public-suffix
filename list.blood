@@ -1,0 +1,791 @@
+/// Flat-arena reversed-label trie and Mozilla Public Suffix List parser / query engine.
+///
+/// Architecture:
+/// - All trie nodes live in a single contiguous `Vec<TrieNode>` (16 bytes/node, `@derive(Copy)`).
+/// - All lowercase rule labels live in a single contiguous `Vec<u8>` pool (`label_buf`).
+/// - All non-wildcard `(parent_id, label) -> child_id` edges live in a single flat open-addressing
+///   hash table `Vec<EdgeSlot>` (16 bytes/slot, `@derive(Copy)`), with wildcard (`*`) edges stored
+///   directly in `TrieNode.wildcard_child` for 1-cycle O(1) lookup without hashing.
+/// - `List.parse` performs 3 contiguous allocations (zero per-line or per-label heap allocations).
+/// - Every query (`suffix`, `domain`, `suffix_icann`, `domain_icann`, `suffix_private`,
+///   `domain_private`, `find_info`) performs **0 heap allocations** (`@budget(max_heap_allocs: 0)`).
+namespace public_suffix
+
+// Node flag bits packed into `TrieNode.flags: u32`:
+const FLAG_HAS_LEAF: u32 = 0x01u32
+const FLAG_LEAF_PRIVATE: u32 = 0x02u32
+const FLAG_LEAF_EXCEPTION: u32 = 0x04u32
+const FLAG_HAS_ICANN: u32 = 0x08u32
+const FLAG_ICANN_EXC: u32 = 0x10u32
+const FLAG_HAS_PRIVATE: u32 = 0x20u32
+const FLAG_PRIVATE_EXC: u32 = 0x40u32
+
+const META_FALLBACK: u32 = 0xFFFF_FFFFu32
+const MAX_INLINE_START: u64 = 0x00FF_FFFFu64
+const MAX_INLINE_LEN: u64 = 255u64
+
+/// 16-byte compact trie node stored in the flat node arena.
+@derive(Copy, Eq, Show)
+priv struct TrieNode {
+    pub flags: u32
+    pub wildcard_child: u32
+    pub label_start: u32
+    pub label_len: u32
+}
+
+@inline(always)
+priv fn TrieNode.empty(label_start: u32, label_len: u32) -> TrieNode {
+    TrieNode {
+        flags: 0u32,
+        wildcard_child: 0u32,
+        label_start: label_start,
+        label_len: label_len,
+    }
+}
+
+/// 16-byte open-addressing hash slot mapping `(parent_id, label)` -> `child_id`.
+/// `child_id == 0u32` marks an empty slot (root is node `0` and is never a child).
+@derive(Copy, Eq, Show)
+priv struct EdgeSlot {
+    pub hash: u32
+    pub parent_id: u32
+    pub child_id: u32
+    pub label_meta: u32
+}
+
+@inline(always)
+priv fn EdgeSlot.empty() -> EdgeSlot {
+    EdgeSlot {
+        hash: 0u32,
+        parent_id: 0u32,
+        child_id: 0u32,
+        label_meta: 0u32,
+    }
+}
+
+/// Compiled Mozilla Public Suffix List backed by a flat reversed-label trie.
+pub struct List {
+    priv nodes: Vec<TrieNode>
+    priv label_buf: Vec<u8>
+    priv edges: Vec<EdgeSlot>
+    priv edge_mask: u64
+    priv edge_count: u64
+    priv stats: ListStats
+}
+
+@inline(always)
+priv fn next_power_of_two(v: u64) -> u64 {
+    let p: u64 = 16u64
+    while p < v && p < 0x4000_0000u64 {
+        p = p << 1u64
+    }
+    p
+}
+
+/// Fast 32-bit FNV-1a + avalanche hash over `(parent_id, ascii_lower(src[start..start+len]))`.
+@inline(always)
+@overflow(wrap)
+priv fn hash_edge_ci(parent_id: u32, src: [u8], start: u64, len: u64) -> u32 {
+    let h: u32 = (parent_id ^ 0x811c_9dc5u32) * 0x0100_0193u32
+    let i: u64 = 0u64
+    while i < len {
+        let b: u8 = ascii_lower(src[start + i])
+        h = (h ^ b.to_u32()) * 0x0100_0193u32
+        i += 1u64
+    }
+    h = h ^ (h >> 16u32)
+    h
+}
+
+/// Compare a lowercase label stored in `label_buf[lstart..lstart+llen]` against
+/// `src[sstart..sstart+slen]` case-insensitively for ASCII.
+@inline(always)
+priv fn stored_label_matches_ci(
+    label_buf: [u8],
+    lstart: u64,
+    llen: u64,
+    src: [u8],
+    sstart: u64,
+    slen: u64,
+) -> bool {
+    if llen != slen {
+        return false
+    }
+    let i: u64 = 0u64
+    while i < slen {
+        if label_buf[lstart + i] != ascii_lower(src[sstart + i]) {
+            return false
+        }
+        i += 1u64
+    }
+    true
+}
+
+/// Pack `(label_start, label_len)` into 32 bits when in bounds, else `META_FALLBACK`.
+@inline(always)
+priv fn pack_label_meta(start: u64, len: u64) -> u32 {
+    if start <= MAX_INLINE_START && len <= MAX_INLINE_LEN {
+        ((start << 8u64) | len).to_u32()
+    } else {
+        META_FALLBACK
+    }
+}
+
+/// Create an empty [[List]] with implicit wildcard `*` fallback only.
+pub fn List.new() -> List {
+    List.with_capacity(16u64, 64u64, 128u64)
+}
+
+/// Create an empty [[List]] with pre-sized node, edge-table, and label-pool capacities.
+pub fn List.with_capacity(node_cap: u64, edge_cap: u64, label_cap: u64) -> List {
+    let ncap: u64 = if node_cap < 8u64 { 8u64 } else { node_cap }
+    let tcap: u64 = next_power_of_two(if edge_cap < 16u64 { 16u64 } else { edge_cap })
+    let lcap: u64 = if label_cap < 64u64 { 64u64 } else { label_cap }
+    let nodes: Vec<TrieNode> = Vec.with_capacity<TrieNode>(ncap)
+    nodes.push(TrieNode.empty(0u32, 0u32))
+    let label_buf: Vec<u8> = Vec.with_capacity<u8>(lcap)
+    let edges: Vec<EdgeSlot> = Vec.filled<EdgeSlot>(tcap, EdgeSlot.empty())
+    List {
+        nodes: nodes,
+        label_buf: label_buf,
+        edges: edges,
+        edge_mask: tcap - 1u64,
+        edge_count: 0u64,
+        stats: ListStats {
+            total_rules: 0u64,
+            icann_rules: 0u64,
+            private_rules: 0u64,
+            wildcard_rules: 0u64,
+            exception_rules: 0u64,
+            node_count: 1u64,
+            table_capacity: tcap,
+            label_bytes: 0u64,
+        },
+    }
+}
+
+/// Return `true` if no explicit rules have been inserted into `list`.
+@inline(always)
+pub fn List.is_empty(list: List) -> bool {
+    list.stats.total_rules == 0u64
+}
+
+/// Return compiled rule and memory statistics for `list`.
+@inline(always)
+pub fn List.stats(list: List) -> ListStats {
+    list.stats
+}
+
+/// Double the edge hash table capacity and reinsert all occupied slots.
+priv fn List.grow_edges(mut list: List) {
+    let old_cap: u64 = list.edges.len()
+    let new_cap: u64 = old_cap << 1u64
+    let new_mask: u64 = new_cap - 1u64
+    let new_edges: Vec<EdgeSlot> = Vec.filled<EdgeSlot>(new_cap, EdgeSlot.empty())
+    let i: u64 = 0u64
+    while i < old_cap {
+        let slot: EdgeSlot = list.edges[i]
+        if slot.child_id != 0u32 {
+            let idx: u64 = slot.hash.to_u64() & new_mask
+            while new_edges[idx].child_id != 0u32 {
+                idx = (idx + 1u64) & new_mask
+            }
+            new_edges[idx] = slot
+        }
+        i += 1u64
+    }
+    list.edges = new_edges
+    list.edge_mask = new_mask
+    list.stats.table_capacity = new_cap
+}
+
+/// Look up `(parent_id, src[start..start+len])` in the flat edge table with **0 heap allocations**.
+/// Returns `0u32` if not found.
+@inline(always)
+priv fn List.lookup_child(list: List, parent_id: u32, src: [u8], start: u64, len: u64) -> u32 {
+    let h: u32 = hash_edge_ci(parent_id, src, start, len)
+    let mask: u64 = list.edge_mask
+    let idx: u64 = h.to_u64() & mask
+    let edges: [EdgeSlot] = list.edges.view_of()
+    let lbuf: [u8] = list.label_buf.view_of()
+    loop {
+        let slot: EdgeSlot = edges[idx]
+        if slot.child_id == 0u32 {
+            return 0u32
+        }
+        if slot.hash == h && slot.parent_id == parent_id {
+            if slot.label_meta != META_FALLBACK {
+                let llen: u64 = (slot.label_meta & 0xFFu32).to_u64()
+                if llen == len {
+                    let lstart: u64 = (slot.label_meta >> 8u32).to_u64()
+                    if stored_label_matches_ci(lbuf, lstart, llen, src, start, len) {
+                        return slot.child_id
+                    }
+                }
+            } else {
+                let node: TrieNode = list.nodes[slot.child_id.to_u64()]
+                if stored_label_matches_ci(
+                    lbuf,
+                    node.label_start.to_u64(),
+                    node.label_len.to_u64(),
+                    src,
+                    start,
+                    len,
+                ) {
+                    return slot.child_id
+                }
+            }
+        }
+        idx = (idx + 1u64) & mask
+    }
+}
+
+/// Find or insert `(parent_id, src[start..start+len])` in the flat edge table.
+@inline
+priv fn List.get_or_insert_child(
+    mut list: List,
+    parent_id: u32,
+    src: [u8],
+    start: u64,
+    len: u64,
+) -> u32 {
+    if (list.edge_count + 1u64) * 5u64 >= list.edges.len() * 3u64 {
+        list.grow_edges()
+    }
+    let h: u32 = hash_edge_ci(parent_id, src, start, len)
+    let mask: u64 = list.edge_mask
+    let idx: u64 = h.to_u64() & mask
+    loop {
+        let slot: EdgeSlot = list.edges[idx]
+        if slot.child_id == 0u32 {
+            // Append lowercase label bytes once into `label_buf`.
+            let lstart: u64 = list.label_buf.len()
+            let k: u64 = 0u64
+            while k < len {
+                list.label_buf.push(ascii_lower(src[start + k]))
+                k += 1u64
+            }
+            let child_id: u32 = list.nodes.len().to_u32()
+            list.nodes.push(TrieNode.empty(lstart.to_u32(), len.to_u32()))
+            let meta: u32 = pack_label_meta(lstart, len)
+            list.edges[idx] = EdgeSlot {
+                hash: h,
+                parent_id: parent_id,
+                child_id: child_id,
+                label_meta: meta,
+            }
+            list.edge_count += 1u64
+            list.stats.node_count = list.nodes.len()
+            list.stats.label_bytes = list.label_buf.len()
+            return child_id
+        }
+        if slot.hash == h && slot.parent_id == parent_id {
+            if slot.label_meta != META_FALLBACK {
+                let llen: u64 = (slot.label_meta & 0xFFu32).to_u64()
+                if llen == len {
+                    let lstart: u64 = (slot.label_meta >> 8u32).to_u64()
+                    if stored_label_matches_ci(list.label_buf.view_of(), lstart, llen, src, start, len) {
+                        return slot.child_id
+                    }
+                }
+            } else {
+                let node: TrieNode = list.nodes[slot.child_id.to_u64()]
+                if stored_label_matches_ci(
+                    list.label_buf.view_of(),
+                    node.label_start.to_u64(),
+                    node.label_len.to_u64(),
+                    src,
+                    start,
+                    len,
+                ) {
+                    return slot.child_id
+                }
+            }
+        }
+        idx = (idx + 1u64) & mask
+    }
+}
+
+/// Find or create the dedicated wildcard (`*`) child of `parent_id`.
+@inline
+priv fn List.get_or_insert_wildcard(mut list: List, parent_id: u32) -> u32 {
+    let existing: u32 = list.nodes[parent_id.to_u64()].wildcard_child
+    if existing != 0u32 {
+        return existing
+    }
+    let child_id: u32 = list.nodes.len().to_u32()
+    list.nodes.push(TrieNode.empty(0u32, 0u32))
+    list.nodes[parent_id.to_u64()].wildcard_child = child_id
+    list.stats.node_count = list.nodes.len()
+    child_id
+}
+
+/// Insert one validated PSL rule slice `src[rstart..rend]` into `list` under `section`.
+priv fn List.insert_rule_slice(
+    mut list: List,
+    src: [u8],
+    rstart: u64,
+    rend: u64,
+    section: SectionType,
+    line: u64,
+) fails { PslError } {
+    if rend <= rstart {
+        fail .EmptyLabel { line: line, offset: rstart }
+    }
+    let start: u64 = rstart
+    let is_exception: bool = false
+    if src[start] == 0x21u8 {
+        // Exception rule (`!`): must contain a `.` (cannot be at first/TLD label).
+        let has_dot: bool = false
+        let scan: u64 = start + 1u64
+        while scan < rend {
+            if src[scan] == 0x2Eu8 {
+                has_dot = true
+                break
+            }
+            scan += 1u64
+        }
+        if !has_dot {
+            fail .ExceptionAtFirstLabel { line: line, offset: rstart }
+        }
+        is_exception = true
+        start += 1u64
+    }
+
+    let cur: u32 = 0u32
+    let has_wildcard: bool = false
+    let seg_end: u64 = rend
+    loop {
+        // Find previous `.` scanning backwards from `seg_end`.
+        let seg_start: u64 = seg_end
+        while seg_start > start && src[seg_start - 1u64] != 0x2Eu8 {
+            seg_start -= 1u64
+        }
+        let seg_len: u64 = seg_end - seg_start
+        if seg_len == 0u64 {
+            fail .EmptyLabel { line: line, offset: seg_start }
+        }
+        if seg_len == 1u64 && src[seg_start] == 0x2Au8 {
+            has_wildcard = true
+            cur = list.get_or_insert_wildcard(cur)
+        } else {
+            cur = list.get_or_insert_child(cur, src, seg_start, seg_len)
+        }
+        if seg_start == start {
+            break
+        }
+        // Step over the `.` right before `seg_start`.
+        seg_end = seg_start - 1u64
+        // Guard against leading `.` right at `start` (e.g. `.com` or `!.com`).
+        if seg_end == start && src[start] == 0x2Eu8 {
+            fail .EmptyLabel { line: line, offset: start }
+        }
+    }
+
+    // Record leaf flags on `nodes[cur]`.
+    let f: u32 = list.nodes[cur.to_u64()].flags
+    // Clear latest-leaf bits before updating (last occurrence wins for `All` mode, matching upstream).
+    f = (f & (0xFFFF_FFFFu32 ^ (FLAG_HAS_LEAF | FLAG_LEAF_PRIVATE | FLAG_LEAF_EXCEPTION)))
+        | FLAG_HAS_LEAF
+    if is_exception {
+        f = f | FLAG_LEAF_EXCEPTION
+    }
+    match section {
+        .Icann => {
+            f = (f & (0xFFFF_FFFFu32 ^ FLAG_ICANN_EXC)) | FLAG_HAS_ICANN
+            if is_exception {
+                f = f | FLAG_ICANN_EXC
+            }
+            list.stats.icann_rules += 1u64
+        },
+        .Private => {
+            f = f | FLAG_LEAF_PRIVATE
+            f = (f & (0xFFFF_FFFFu32 ^ FLAG_PRIVATE_EXC)) | FLAG_HAS_PRIVATE
+            if is_exception {
+                f = f | FLAG_PRIVATE_EXC
+            }
+            list.stats.private_rules += 1u64
+        },
+    }
+    list.nodes[cur.to_u64()].flags = f
+    list.stats.total_rules += 1u64
+    if has_wildcard {
+        list.stats.wildcard_rules += 1u64
+    }
+    if is_exception {
+        list.stats.exception_rules += 1u64
+    }
+}
+
+/// Programmatically add a single PSL rule (e.g. `"co.uk"`, `"*.ck"`, `"!www.ck"`) under `section`.
+pub fn List.add_rule(mut list: List, rule: [u8], section: SectionType) fails { PslError } {
+    if validate_utf8_offset(rule) is .Some(off) {
+        fail .ListNotUtf8Encoded { offset: off }
+    }
+    list.insert_rule_slice(rule, 0u64, rule.len(), section, 1u64)?
+}
+
+/// Parse a Mozilla Public Suffix List from raw UTF-8 bytes using standard options (`ParseOptions.standard()`).
+pub fn List.parse(bytes: [u8]) -> List fails { PslError } {
+    List.parse_with(bytes, ParseOptions.standard())?
+}
+
+/// Parse a Mozilla Public Suffix List from a UTF-8 `str` using standard options.
+pub fn List.parse_str(text: str) -> List fails { PslError } {
+    List.parse_with(text, ParseOptions.standard())?
+}
+
+/// Parse a Mozilla Public Suffix List with RFC 3492 Punycode A-label generation enabled
+/// (indexing both UTF-8 U-labels and `xn--...` A-labels for internationalized suffixes).
+pub fn List.parse_with_punycode(bytes: [u8]) -> List fails { PslError } {
+    List.parse_with(bytes, ParseOptions.with_punycode())?
+}
+
+/// Parse a Mozilla Public Suffix List from raw bytes under custom [[ParseOptions]].
+pub fn List.parse_with(bytes: [u8], opts: ParseOptions) -> List fails { PslError } {
+    if opts.validate_utf8 {
+        if validate_utf8_offset(bytes) is .Some(off) {
+            fail .ListNotUtf8Encoded { offset: off }
+        }
+    }
+
+    let n: u64 = bytes.len()
+    // Estimate capacities from input size so typical PSL corpora build in 3 allocations with 0 rehashes.
+    let est_nodes: u64 = (n / 14u64) + 32u64
+    let est_edges: u64 = (est_nodes * 5u64) / 3u64 + 32u64
+    let est_labels: u64 = (n / 2u64) + 64u64
+    let list: List = List.with_capacity(est_nodes, est_edges, est_labels)
+
+    let cur_section: Option<SectionType> = if opts.require_section_headers {
+        .None
+    } else {
+        .Some(opts.default_section)
+    }
+
+    let puny_scratch: Vec<u8> = Vec.new<u8>()
+    let pos: u64 = if n >= 3u64
+        && bytes[0u64] == 0xEFu8
+        && bytes[1u64] == 0xBBu8
+        && bytes[2u64] == 0xBFu8
+    {
+        3u64
+    } else {
+        0u64
+    }
+    let line_no: u64 = 0u64
+
+    while pos < n {
+        line_no += 1u64
+        let line_start: u64 = pos
+        while pos < n && bytes[pos] != 0x0Au8 {
+            pos += 1u64
+        }
+        let line_end: u64 = pos
+        if pos < n && bytes[pos] == 0x0Au8 {
+            pos += 1u64
+        }
+        // Strip trailing `\r` (CRLF).
+        if line_end > line_start && bytes[line_end - 1u64] == 0x0Du8 {
+            line_end -= 1u64
+        }
+
+        // Skip leading whitespace.
+        let p: u64 = line_start
+        while p < line_end && is_ascii_ws(bytes[p]) {
+            p += 1u64
+        }
+        if p >= line_end {
+            continue
+        }
+
+        // Comment or section marker (`// ...`).
+        if p + 1u64 < line_end && bytes[p] == 0x2Fu8 && bytes[p + 1u64] == 0x2Fu8 {
+            let rem: u64 = line_end - p
+            if rem >= 19u64 {
+                if slice_contains(bytes, p, line_end, "BEGIN ICANN DOMAINS") {
+                    cur_section = .Some(.Icann)
+                } else if slice_contains(bytes, p, line_end, "BEGIN PRIVATE DOMAINS") {
+                    cur_section = .Some(.Private)
+                } else if opts.respect_end_markers {
+                    if slice_contains(bytes, p, line_end, "END ICANN DOMAINS")
+                        || slice_contains(bytes, p, line_end, "END PRIVATE DOMAINS")
+                    {
+                        cur_section = .None
+                    }
+                }
+            }
+            continue
+        }
+
+        let .Some(sec) = cur_section else {
+            continue
+        }
+
+        // Rule is the first whitespace-delimited token on the line (Mozilla PSL spec).
+        let tok_end: u64 = p
+        while tok_end < line_end && !is_ascii_ws(bytes[tok_end]) {
+            tok_end += 1u64
+        }
+
+        list.insert_rule_slice(bytes, p, tok_end, sec, line_no)?
+
+        if opts.generate_punycode && has_non_ascii(bytes[p..tok_end]) {
+            puny_scratch.clear()
+            if !domain_to_ascii_into(bytes[p..tok_end], mut puny_scratch) {
+                fail .InvalidRule { line: line_no, offset: p }
+            }
+            let ps_len: u64 = puny_scratch.len()
+            list.insert_rule_slice(puny_scratch.view_of(), 0u64, ps_len, sec, line_no)?
+        }
+    }
+
+    if list.is_empty() {
+        fail .InvalidList
+    }
+    list
+}
+
+// ---------------------------------------------------------------------------
+// Zero-allocation query engine (`@budget(max_heap_allocs: 0)`)
+// ---------------------------------------------------------------------------
+
+/// Extract `(has_leaf, is_exception, section)` from `flags` under `filter`.
+@inline(always)
+priv fn decode_leaf(flags: u32, filter: SectionFilter) -> (bool, bool, Option<SectionType>) {
+    match filter {
+        .All => {
+            if (flags & FLAG_HAS_LEAF) == 0u32 {
+                (false, false, .None)
+            } else {
+                let sec: SectionType = if (flags & FLAG_LEAF_PRIVATE) != 0u32 {
+                    .Private
+                } else {
+                    .Icann
+                }
+                (true, (flags & FLAG_LEAF_EXCEPTION) != 0u32, .Some(sec))
+            }
+        },
+        .IcannOnly => {
+            if (flags & FLAG_HAS_ICANN) == 0u32 {
+                (false, false, .None)
+            } else {
+                (true, (flags & FLAG_ICANN_EXC) != 0u32, .Some(.Icann))
+            }
+        },
+        .PrivateOnly => {
+            if (flags & FLAG_HAS_PRIVATE) == 0u32 {
+                (false, false, .None)
+            } else {
+                (true, (flags & FLAG_PRIVATE_EXC) != 0u32, .Some(.Private))
+            }
+        },
+    }
+}
+
+/// Core reversed-label trie lookup over `name[0..eff_len]` (without trailing `.`) with **0 heap allocations**.
+@inline
+pub fn List.find_info_filtered(list: List, name: [u8], eff_len: u64, filter: SectionFilter) -> SuffixInfo {
+    if eff_len == 0u64 {
+        return SuffixInfo { len: 0u64, section: .None }
+    }
+
+    // 1. First (rightmost / TLD) label.
+    let seg_end: u64 = eff_len
+    let seg_start: u64 = seg_end
+    while seg_start > 0u64 && name[seg_start - 1u64] != 0x2Eu8 {
+        seg_start -= 1u64
+    }
+    let seg_len: u64 = seg_end - seg_start
+    let best_len: u64 = seg_len
+    let best_section: Option<SectionType> = .None
+
+    let cur: u32 = list.lookup_child(0u32, name, seg_start, seg_len)
+    if cur == 0u32 {
+        let root_wc: u32 = list.nodes[0u64].wildcard_child
+        if root_wc == 0u32 {
+            return SuffixInfo { len: best_len, section: .None }
+        }
+        cur = root_wc
+    }
+    let (has0, _, sec0): (bool, bool, Option<SectionType>) =
+        decode_leaf(list.nodes[cur.to_u64()].flags, filter)
+    if has0 {
+        best_section = sec0
+    }
+
+    // 2. Remaining labels right-to-left.
+    let len_so_far: u64 = seg_len
+    let cursor: u64 = seg_start
+    while cursor > 0u64 {
+        // Skip the `.` at `cursor - 1`.
+        let next_end: u64 = cursor - 1u64
+        let next_start: u64 = next_end
+        while next_start > 0u64 && name[next_start - 1u64] != 0x2Eu8 {
+            next_start -= 1u64
+        }
+        let nlen: u64 = next_end - next_start
+
+        let child: u32 = list.lookup_child(cur, name, next_start, nlen)
+        if child != 0u32 {
+            cur = child
+        } else {
+            let wc: u32 = list.nodes[cur.to_u64()].wildcard_child
+            if wc != 0u32 {
+                cur = wc
+            } else {
+                break
+            }
+        }
+
+        let label_plus_dot: u64 = nlen + 1u64
+        let (has_leaf, is_exc, sec): (bool, bool, Option<SectionType>) =
+            decode_leaf(list.nodes[cur.to_u64()].flags, filter)
+        if has_leaf {
+            best_section = sec
+            if is_exc {
+                best_len = len_so_far
+                break
+            }
+            best_len = len_so_far + label_plus_dot
+        }
+
+        len_so_far += label_plus_dot
+        cursor = next_start
+    }
+
+    SuffixInfo { len: best_len, section: best_section }
+}
+
+/// Core reversed-label lookup using `SectionFilter.All` (without trailing-dot handling or host validation).
+@inline(always)
+pub fn List.find_info(list: List, name: [u8]) -> SuffixInfo {
+    let eff: u64 = if name.len() > 0u64 && name[name.len() - 1u64] == 0x2Eu8 {
+        name.len() - 1u64
+    } else {
+        name.len()
+    }
+    list.find_info_filtered(name, eff, .All)
+}
+
+/// Internal suffix resolver with configurable host validation and section filter (`0` heap allocations).
+@inline
+priv fn List.suffix_impl(
+    list: List,
+    name: [u8],
+    filter: SectionFilter,
+    validate: bool,
+) -> Option<Suffix> from { name } {
+    let n: u64 = name.len()
+    if n == 0u64 {
+        return .None
+    }
+    if validate && !is_valid_host(name) {
+        return .None
+    }
+    let fqdn: bool = name[n - 1u64] == 0x2Eu8
+    let eff: u64 = if fqdn { n - 1u64 } else { n }
+    let info: SuffixInfo = list.find_info_filtered(name, eff, filter)
+    let slen: u64 = if fqdn { info.len + 1u64 } else { info.len }
+    if slen == 0u64 || slen > n {
+        return .None
+    }
+    let offset: u64 = n - slen
+    .Some(Suffix {
+        bytes: name[offset..n],
+        fqdn: fqdn,
+        section: info.section,
+    })
+}
+
+/// Internal registrable-domain (eTLD+1) resolver (`0` heap allocations).
+@inline
+priv fn List.domain_impl(
+    list: List,
+    name: [u8],
+    filter: SectionFilter,
+    validate: bool,
+) -> Option<Domain> from { name } {
+    let .Some(suf) = list.suffix_impl(name, filter, validate) else {
+        return .None
+    }
+    let n: u64 = name.len()
+    let slen: u64 = suf.bytes.len()
+    if n < slen + 2u64 {
+        return .None
+    }
+    // `name[n - slen - 1]` must be `.` separating the root label from the suffix.
+    let dot_pos: u64 = n - slen - 1u64
+    if name[dot_pos] != 0x2Eu8 {
+        return .None
+    }
+    let start: u64 = dot_pos
+    while start > 0u64 && name[start - 1u64] != 0x2Eu8 {
+        start -= 1u64
+    }
+    if validate && start == dot_pos {
+        return .None
+    }
+    .Some(Domain {
+        bytes: name[start..n],
+        suffix_data: suf,
+    })
+}
+
+/// Look up the public suffix of `name` across all sections (ICANN + Private) with **0 heap allocations**.
+///
+/// Rejects invalid hostnames (empty, leading `.`, `..`, control/whitespace bytes, invalid UTF-8).
+/// Preserves the original case and any trailing FQDN `.` in `Suffix.as_bytes()`.
+@inline
+pub fn List.suffix(list: List, name: [u8]) -> Option<Suffix> from { name } {
+    list.suffix_impl(name, .All, true)
+}
+
+/// Look up the registrable domain (eTLD+1) of `name` across all sections (ICANN + Private)
+/// with **0 heap allocations**.
+///
+/// Returns `.None` if `name` is invalid or is itself a public suffix (e.g. `"co.uk"`, `"github.io"`).
+@inline
+pub fn List.domain(list: List, name: [u8]) -> Option<Domain> from { name } {
+    list.domain_impl(name, .All, true)
+}
+
+/// Look up the public suffix of `name` considering **only ICANN rules** (ignoring Private rules)
+/// with **0 heap allocations**.
+@inline
+pub fn List.suffix_icann(list: List, name: [u8]) -> Option<Suffix> from { name } {
+    list.suffix_impl(name, .IcannOnly, true)
+}
+
+/// Look up the registrable domain (eTLD+1) of `name` considering **only ICANN rules**
+/// (ignoring Private rules) with **0 heap allocations**.
+@inline
+pub fn List.domain_icann(list: List, name: [u8]) -> Option<Domain> from { name } {
+    list.domain_impl(name, .IcannOnly, true)
+}
+
+/// Look up the public suffix of `name` considering **only Private rules** with **0 heap allocations**.
+@inline
+pub fn List.suffix_private(list: List, name: [u8]) -> Option<Suffix> from { name } {
+    list.suffix_impl(name, .PrivateOnly, true)
+}
+
+/// Look up the registrable domain (eTLD+1) of `name` considering **only Private rules**
+/// with **0 heap allocations**.
+@inline
+pub fn List.domain_private(list: List, name: [u8]) -> Option<Domain> from { name } {
+    list.domain_impl(name, .PrivateOnly, true)
+}
+
+/// Unvalidated raw public-suffix lookup matching `psl-types::List::suffix` directly
+/// (e.g. `"."` yields `Some(".")`). **0 heap allocations**.
+@inline
+pub fn List.suffix_raw(list: List, name: [u8]) -> Option<Suffix> from { name } {
+    list.suffix_impl(name, .All, false)
+}
+
+/// Unvalidated raw registrable-domain lookup matching `psl-types::List::domain` directly.
+/// **0 heap allocations**.
+@inline
+pub fn List.domain_raw(list: List, name: [u8]) -> Option<Domain> from { name } {
+    list.domain_impl(name, .All, false)
+}
