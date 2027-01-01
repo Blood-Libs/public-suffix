@@ -1,0 +1,26 @@
+# public-suffix (Blood-Libs)
+
+> Pure-Blood (caps: [], 0 unsafe, freestanding wasm32) zero-dep Mozilla Public Suffix List (PSL) eTLD+1 & RFC 6265 cookie guard: 3-buffer flat-arena trie, RFC 3492 Punycode, ICANN/Private sections & zero-alloc lookups
+
+- Version: v0.1.0
+- Package name: public_suffix
+- Install: `blood pkg add github:Blood-Libs/public-suffix@v0.1.0 --name public_suffix`
+- License: Apache-2.0
+- Purity: caps: [], 0 unsafe, freestanding wasm32-unknown-unknown
+- Category: Web, HTTP & Email
+- Repository: https://github.com/Blood-Libs/public-suffix
+- Docs: https://blood-libs.github.io/public-suffix/
+- Benchmarks: https://blood-libs.github.io/benchmarks/
+
+## Benchmark Summary (vs Rust 1.101, Ryzen 9 9950X3D)
+- Native x86_64: Blood 0.786 ms vs Rust 1.342 ms (1.71x Rust/Blood)
+- WASM32: Blood 0.908 ms vs Rust 1.658 ms
+- Native ELF: Blood 154.0 KiB vs Rust 323.7 KiB (-52%)
+- Peak RSS: Blood 1856 KiB vs Rust 2700 KiB (-31%)
+
+## Modules (5 source files, 3534 LOC, 19 pub fn)
+- `error.blood` (381 LOC, 11 pub fn, 5 pub types)
+- `helpers.blood` (213 LOC, 0 pub fn, 0 pub types)
+- `list.blood` (791 LOC, 0 pub fn, 1 pub types)
+- `punycode.blood` (461 LOC, 8 pub fn, 0 pub types)
+- `types.blood` (214 LOC, 0 pub fn, 4 pub types)

@@ -1,0 +1,284 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>public-suffix | Blood-Libs Pure Blood Library</title>
+  <meta name="description" content="public-suffix (v0.1.0): Pure-Blood (caps: [], 0 unsafe, freestanding wasm32) zero-dep Mozilla Public Suffix List (PSL) eTLD+1 &amp; RFC 6265 cookie guard: 3-buffer">
+  <link rel="canonical" href="https://blood-libs.github.io/public-suffix/">
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Blood-Libs">
+  <meta property="og:title" content="public-suffix | Blood-Libs Pure Blood Library">
+  <meta property="og:description" content="public-suffix (v0.1.0): Pure-Blood (caps: [], 0 unsafe, freestanding wasm32) zero-dep Mozilla Public Suffix List (PSL) eTLD+1 &amp; RFC 6265 cookie guard: 3-buffer">
+  <meta property="og:url" content="https://blood-libs.github.io/public-suffix/">
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="public-suffix | Blood-Libs Pure Blood Library">
+  <meta name="twitter:description" content="public-suffix (v0.1.0): Pure-Blood (caps: [], 0 unsafe, freestanding wasm32) zero-dep Mozilla Public Suffix List (PSL) eTLD+1 &amp; RFC 6265 cookie guard: 3-buffer">
+  <script>(function(){try{var t=localStorage.getItem("blood-libs-theme");if(!t){t=window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";}document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+  <link rel="stylesheet" href="./style.css">
+  <script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareSourceCode", "name": "public-suffix", "description": "Pure-Blood (caps: [], 0 unsafe, freestanding wasm32) zero-dep Mozilla Public Suffix List (PSL) eTLD+1 & RFC 6265 cookie guard: 3-buffer flat-arena trie, RFC 3492 Punycode, ICANN/Private sections & zero-alloc lookups", "version": "v0.1.0", "programmingLanguage": "Blood", "codeRepository": "https://github.com/Blood-Libs/public-suffix", "url": "https://blood-libs.github.io/public-suffix/", "license": "https://opensource.org/licenses/Apache-2.0", "keywords": ["blood", "blood-lang", "cookies", "dns", "psl", "public-suffix", "punycode", "wasm32", "zero-alloc", "zero-unsafe"], "dateModified": "2026-12-31"}</script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <div id="live-status" class="sr-only" aria-live="polite"></div>
+  <header class="site-header">
+    <div class="container header-inner">
+      <div class="brand-group">
+        <a class="brand" href="../"><svg class="brand-mark" viewBox="0 0 32 32" width="22" height="22" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#161513"/><path d="M16 5.5 L24.5 17.5 A8.8 8.8 0 1 1 7.5 17.5 Z" fill="#9E1B24"/><path d="M16 5.5 L24.5 17.5 A8.8 8.8 0 0 1 16 26.3 Z" fill="#C9333E"/><path d="M16 11 L20 17.2 A4.2 4.2 0 0 1 16 21.8 Z" fill="#F7F6F3" fill-opacity="0.22"/></svg><span>Blood-Libs</span></a>
+        <span class="crumb-sep" aria-hidden="true">/</span><span class="crumb-current">public-suffix</span>
+      </div>
+      <nav class="site-nav" id="site-nav" aria-label="Primary">
+        <a href="#install">Install</a><a href="#benchmarks">Benchmarks</a><a href="#documentation">Docs</a><a href="#api">API</a><a href="#changelog">Changelog</a><a href="https://github.com/Blood-Libs/public-suffix" rel="noopener">GitHub</a>
+      </nav>
+      <div class="header-actions">
+        <button type="button" class="icon-btn" id="theme-toggle" aria-label="Switch to dark theme">
+          <span class="theme-label">Dark</span>
+        </button>
+        <button type="button" class="icon-btn menu-toggle" id="menu-toggle" aria-expanded="false" aria-controls="site-nav" aria-label="Toggle navigation menu">
+          Menu
+        </button>
+      </div>
+    </div>
+  </header>
+  <main id="main">
+    
+    <section class="masthead">
+      <div class="container">
+        <h1>public-suffix</h1>
+        <p class="masthead-sub">Pure-Blood (caps: [], 0 unsafe, freestanding wasm32) zero-dep Mozilla Public Suffix List (PSL) eTLD+1 &amp; RFC 6265 cookie guard: 3-buffer flat-arena trie, RFC 3492 Punycode, ICANN/Private sections &amp; zero-alloc lookups</p>
+        <div class="meta-line"><span>Version <strong class="mono">v0.1.0</strong></span><span>License <strong>Apache-2.0</strong></span><span>Purity <strong class="mono">caps: []</strong>, 0 unsafe</span><span>Target <strong class="mono">wasm32-unknown-unknown</strong></span><span>Tests <strong class="tnum">51/51 native passed</strong> (0.88s)</span><span>Upstream <strong>publicsuffix 2.3.0</strong></span></div>
+        <div class="cta-row">
+          <a class="btn-primary" href="https://github.com/Blood-Libs/public-suffix" rel="noopener">View source on GitHub</a>
+          <a class="btn-quiet" href="https://github.com/Blood-Libs/public-suffix/releases/tag/v0.1.0" rel="noopener">Release v0.1.0</a>
+          <a class="btn-quiet" href="../benchmarks/">All benchmarks</a>
+        </div>
+      </div>
+    </section>
+
+    <div class="container">
+      <section class="section" id="install">
+        <h2>Install</h2>
+        <p class="section-lead">Requires Blood <span class="mono">v0.0.26</span>. Core library declares <span class="mono">caps: []</span> and uses zero <span class="mono">unsafe</span> blocks.</p>
+        <div class="install-grid">
+          <div class="copy-block">
+            <div class="copy-head">
+              <span class="mono">CLI (blood pkg add)</span>
+              <button type="button" class="copy-btn" data-copy="install-cmd" aria-label="Copy install command">Copy</button>
+            </div>
+            <pre><code id="install-cmd"><span class="tok-kw">blood</span> <span class="tok-kw">pkg</span> <span class="tok-kw">add</span> github:Blood-Libs/public-suffix@v0.1.0 --name public_suffix</code></pre>
+          </div>
+          <div class="copy-block">
+            <div class="copy-head">
+              <span class="mono">package.blood</span>
+              <button type="button" class="copy-btn" data-copy="pkg-blood-snip" aria-label="Copy package.blood snippet">Copy</button>
+            </div>
+            <pre><code id="pkg-blood-snip"><span class="tok-kw">Package</span> {
+    name: <span class="tok-str">&quot;my_app&quot;</span>
+    src: <span class="tok-str">&quot;.&quot;</span>
+    deps: [<span class="tok-kw">Dep</span> { name: <span class="tok-str">&quot;public_suffix&quot;</span>, caps: [] }]
+    caps: []
+}</code></pre>
+          </div>
+        </div>
+      </section>
+
+      
+        <section class="section" id="benchmarks">
+          <h2>Benchmarks vs Rust 1.101</h2>
+          <p class="section-lead">Measured on AMD Ryzen 9 9950X3D (Ubuntu 24.04, Blood v0.0.26, rustc 1.101.0) with deterministic fixtures and exact FNV-1a parity checksums. Full suite in <a href="../benchmarks/">Blood-Libs Benchmarks</a>.</p>
+          <div class="bench-grid">
+            <div class="bench-panel">
+              <div class="bench-panel-head">
+                <span class="bench-panel-title">Native x86_64 latency</span>
+                <span class="bench-verdict is-blood">Blood 1.71x faster</span>
+              </div>
+              <div class="bar-row"><span class="bar-label">Blood</span><div class="bar-track"><div class="bar-fill blood" style="width:58.6%"></div></div><span class="bar-val">0.786 ms</span></div>
+              <div class="bar-row"><span class="bar-label">Rust</span><div class="bar-track"><div class="bar-fill rust" style="width:100.0%"></div></div><span class="bar-val">1.342 ms</span></div>
+              <p class="bench-note">47 iters per sample, 15 ABBA rounds, lower is faster.</p>
+            </div>
+            
+            <div class="bench-panel">
+              <div class="bench-panel-head">
+                <span class="bench-panel-title">WASM32 freestanding (Node v22 V8)</span>
+                <span class="bench-verdict is-blood">Blood 1.82x faster</span>
+              </div>
+              <div class="bar-row"><span class="bar-label">Blood</span><div class="bar-track"><div class="bar-fill blood" style="width:54.8%"></div></div><span class="bar-val">0.908 ms</span></div>
+              <div class="bar-row"><span class="bar-label">Rust</span><div class="bar-track"><div class="bar-fill rust" style="width:100.0%"></div></div><span class="bar-val">1.658 ms</span></div>
+              <p class="bench-note">37 iters per sample, 0 host imports, lower is faster.</p>
+            </div>
+            <div class="bench-panel">
+              <div class="bench-panel-head">
+                <span class="bench-panel-title">Native ELF binary size</span>
+                <span class="bench-verdict is-blood">-52% vs Rust</span>
+              </div>
+              <div class="bar-row"><span class="bar-label">Blood</span><div class="bar-track"><div class="bar-fill blood" style="width:47.6%"></div></div><span class="bar-val">154.0 KiB</span></div>
+              <div class="bar-row"><span class="bar-label">Rust</span><div class="bar-track"><div class="bar-fill rust" style="width:100.0%"></div></div><span class="bar-val">323.7 KiB</span></div>
+              <p class="bench-note">WASM Oz gzip: <strong>6.2 KiB</strong> vs Rust 20.2 KiB (-69%)</p>
+            </div>
+            <div class="bench-panel">
+              <div class="bench-panel-head">
+                <span class="bench-panel-title">Native peak RSS</span>
+                <span class="bench-verdict is-blood">-31% vs Rust</span>
+              </div>
+              <div class="bar-row"><span class="bar-label">Blood</span><div class="bar-track"><div class="bar-fill blood" style="width:68.7%"></div></div><span class="bar-val">1856 KiB</span></div>
+              <div class="bar-row"><span class="bar-label">Rust</span><div class="bar-track"><div class="bar-fill rust" style="width:100.0%"></div></div><span class="bar-val">2700 KiB</span></div>
+              <p class="bench-note">Measured with default overflow traps enabled in Blood.</p>
+            </div>
+          </div>
+          
+          <div class="verify-box">
+            <div><span class="verify-label">Fixture size</span><span class="verify-val">161968 bytes</span></div>
+            <div><span class="verify-label">FNV-1a parity checksum</span><span class="verify-val">13574140159212658584</span></div>
+            <div><span class="verify-label">5x liveness scaling</span><span class="verify-val">Blood 5.02x / Rust 4.98x</span></div>
+            <div style="grid-column: 1 / -1;"><span class="verify-label">Fixture SHA-256</span><span class="verify-val">3f242428cd82eb7e7f9bf8ccb1fe9d74c468fac6505daad5095054ea6cfdf9b8</span></div>
+          </div>
+          <div class="caveat-box"><strong>Methodology note</strong><p><strong>Blood is 1.71× faster natively</strong> (<code>0.786 ms</code> vs <code>1.342 ms</code>) and <strong>Blood is 1.82× faster in WASM32</strong> (-69% <code>Oz</code> gz), with <code>0 unsafe</code>, <code>caps: []</code>, -52% native ELF, and -31% Peak RSS.</p></div>
+        </section>
+
+      <section class="section" id="documentation">
+        <h2>Documentation</h2>
+        <div class="prose"><p>Clean-room, sans-I/O, zero-allocation <strong>Mozilla Public Suffix List (PSL)</strong> parser, flat-arena reversed-label trie engine, RFC 3492 Punycode codec, and RFC 6265 §5.3 cookie-domain / same-site validator in pure <strong>Blood <code>v0.0.26</code></strong>, modeled on the official Mozilla Public Suffix List specification and <a href="https://github.com/rushmorem/publicsuffix" rel="noopener"><code>rushmorem/publicsuffix</code></a> (<code>2.3.0</code>, MIT/Apache-2.0).</p>
+<p>Directly closes the multi-label Public Suffix List gap noted in HTTP cookie jars (preventing supercookies on <code>co.uk</code>, <code>com.br</code>, <code>github.io</code>, <code>*.compute.amazonaws.com</code>, <code>*.kobe.jp</code>, etc.) with zero external dependencies and zero host imports on <code>wasm32-unknown-unknown</code>.</p>
+<h2 id="doc-capabilities-scope">Capabilities &amp; Scope<a class="heading-anchor" href="#doc-capabilities-scope" aria-label="Link to section">#</a></h2>
+<ul><li><strong>Official Mozilla PSL Parser (<code>list.blood</code>, <code>error.blood</code>):</strong></li><li><code>List.parse(bytes)</code>, <code>List.parse_str(s)</code>, <code>List.parse_with(bytes, opts)</code>, <code>List.parse_with_punycode(bytes)</code>, and programmatic <code>List.new()</code> / <code>List.add_rule(rule, section)</code>.</li><li>Recognizes <code>// ===BEGIN ICANN DOMAINS===</code>, <code>// ===END ICANN DOMAINS===</code>, <code>// ===BEGIN PRIVATE DOMAINS===</code>, and <code>// ===END PRIVATE DOMAINS===</code> section markers, <code>//</code> comments, blank lines, CRLF, UTF-8 BOMs, and whitespace-delimited rule tokens.</li><li>Supports exact rules (<code>com</code>, <code>co.uk</code>, <code>ide.kyoto.jp</code>), wildcard rules (<code>*.ck</code>, <code>*.mm</code>, <code>*.sch.uk</code>, <code>*.kawasaki.jp</code>, <code>*.compute.amazonaws.com</code>), exception rules (<code>!www.ck</code>, <code>!city.kawasaki.jp</code>), deep multi-label rules, UTF-8 IDN labels (<code>食狮.中国</code>, <code>公司.cn</code>), and optional RFC 3492 Punycode A-label indexing (<code>xn--...</code>).</li><li>Validates UTF-8 via an 8-byte SWAR ASCII fast path (<code>validate_utf8_offset</code>) and reports precise line/offset <code>PslError</code> diagnostics (<code>EmptyLabel</code>, <code>ExceptionAtFirstLabel</code>, <code>InvalidList</code>, <code>InvalidRule</code>, <code>ListNotUtf8Encoded</code>).</li><li><strong>Flat-Arena Reversed-Label Trie (<code>list.blood</code>):</strong></li><li>Compiles an entire PSL into <strong>3 contiguous buffers</strong> (<code>Vec&lt;TrieNode&gt;</code> 16 B/node, <code>Vec&lt;EdgeSlot&gt;</code> 16 B/slot open-addressing hash table, and a single lowercase <code>Vec&lt;u8&gt;</code> label pool), with <code>TrieNode.wildcard_child</code> dedicated to O(1) 1-cycle wildcard lookup without hashing.</li><li><strong>0 heap allocations per query</strong> (<code>@budget(max_heap_allocs: 0)</code> proven in the Blood BIR VM):</li><li><code>List.suffix(name)</code> / <code>List.domain(name)</code> (ICANN + Private)</li><li><code>List.suffix_icann(name)</code> / <code>List.domain_icann(name)</code> (ICANN-only isolation)</li><li><code>List.suffix_private(name)</code> / <code>List.domain_private(name)</code> (Private-only isolation)</li><li><code>List.suffix_raw(name)</code> / <code>List.domain_raw(name)</code> (unvalidated <code>psl-types</code> raw parity)</li><li><code>List.find_info(name)</code> / <code>List.find_info_filtered(name, eff_len, filter)</code></li><li><code>@derive(Copy)</code> zero-alloc borrowed result types <code>Suffix</code> (24 B) and <code>Domain</code> (40 B) returning original-case slices directly from the caller&#x27;s input (<code>from { name }</code>), supporting trailing FQDN dots (<code>example.co.uk.</code>), <code>.trim()</code>, <code>.root_label()</code>, <code>.is_known()</code>, <code>.typ()</code>, <code>.is_icann()</code>, <code>.is_private()</code>, <code>.eq_bytes()</code>, and <code>.eq_ci()</code>.</li><li>Implements the implicit <code>*</code> rule for unlisted TLDs (<code>is_known() == false</code>, <code>typ() == .None</code>) and rejects malformed hosts (empty, leading <code>.</code>, <code>..</code>, control/whitespace bytes, invalid UTF-8).</li><li><strong>High-Level Zero-Alloc Helpers (<code>helpers.blood</code>):</strong></li><li><code>List.is_public_suffix(host)</code>, <code>List.is_known_public_suffix(host)</code>, <code>List.is_icann_public_suffix(host)</code></li><li><code>List.is_registrable_domain(host)</code></li><li><code>List.same_site(host_a, host_b)</code> and <code>List.same_site_icann(host_a, host_b)</code></li><li><code>List.is_cookie_domain_allowed(request_host, cookie_domain)</code> and <code>List.is_cookie_domain_allowed_icann(request_host, cookie_domain)</code> — full RFC 6265 §5.1.3 &amp; §5.3 + PSL enforcement (including leading-dot normalization, host-only exception on exact public suffix match, and IPv4/IPv6 literal protection).</li><li><strong>Pure RFC 3492 Punycode Codec (<code>punycode.blood</code>):</strong></li><li><code>punycode_encode</code>, <code>punycode_decode</code>, <code>label_to_ascii</code>, <code>label_to_unicode</code>, <code>domain_to_ascii</code>, <code>domain_to_unicode</code> verified against official RFC 3492 §7.1 and Mozilla PSL IDN vectors.</li></ul>
+<h2 id="doc-design-highlights">Design Highlights<a class="heading-anchor" href="#doc-design-highlights" aria-label="Link to section">#</a></h2>
+<ul><li><strong>Pure &amp; freestanding:</strong> <code>caps: []</code>, <code>0 unsafe</code>, <code>0 extern service</code>, zero external dependencies (<code>std</code> only), zero network or filesystem I/O — compiles identically on native LLVM, BIR VM, and freestanding <code>wasm32-unknown-unknown</code> (<code>0</code> host imports).</li><li><strong>Proven zero-allocation hot paths:</strong> All query methods (<code>suffix</code>, <code>domain</code>, <code>suffix_icann</code>, <code>domain_icann</code>, <code>suffix_private</code>, <code>domain_private</code>), all high-level helpers (<code>is_public_suffix</code>, <code>is_registrable_domain</code>, <code>same_site</code>, <code>is_cookie_domain_allowed</code>), and validators (<code>is_valid_host</code>, <code>validate_utf8_offset</code>) are verified at <code>@budget(max_heap_allocs: 0)</code> in the Blood BIR VM.</li><li><strong>Exhaustively tested:</strong> 51 tests covering every official Mozilla PSL <code>tests.txt</code> vector (including wildcards, <code>!</code> exceptions, US K12, CJK IDNs, and Punycode <code>xn--...</code>), upstream <code>publicsuffix 2.3.0</code> <code>tests/list.rs</code> parity, RFC 3492 vectors, RFC 6265 cookie rules, hash-table rehash stress, <code>std.Tape</code> algebraic properties, and zero-trap fuzzing.</li></ul>
+<h2 id="doc-installation">Installation<a class="heading-anchor" href="#doc-installation" aria-label="Link to section">#</a></h2>
+<p>Add <code>public_suffix</code> to your <code>package.blood</code>:</p>
+<div class="copy-block"><div class="copy-head"><span class="mono">blood</span><button type="button" class="copy-btn" data-copy="doc-code-1" aria-label="Copy blood snippet">Copy</button></div><pre><code id="doc-code-1"><span class="tok-kw">Package</span> {
+    name: <span class="tok-str">&quot;my_http_client&quot;</span>
+    src: <span class="tok-str">&quot;.&quot;</span>
+    deps: [
+        <span class="tok-kw">Dep</span> { name: <span class="tok-str">&quot;public_suffix&quot;</span>, git: <span class="tok-str">&quot;https://github.com/Blood-Libs/public-suffix&quot;</span>, tag: <span class="tok-str">&quot;v0.1.0&quot;</span>, caps: [] }
+    ]
+    caps: []
+}</code></pre></div>
+<h2 id="doc-quick-start">Quick Start<a class="heading-anchor" href="#doc-quick-start" aria-label="Link to section">#</a></h2>
+<h3 id="doc-parsing-zero-alloc-suffix-etld1-lookups">Parsing &amp; Zero-Alloc Suffix / eTLD+1 Lookups<a class="heading-anchor" href="#doc-parsing-zero-alloc-suffix-etld1-lookups" aria-label="Link to section">#</a></h3>
+<div class="copy-block"><div class="copy-head"><span class="mono">blood</span><button type="button" class="copy-btn" data-copy="doc-code-2" aria-label="Copy blood snippet">Copy</button></div><pre><code id="doc-code-2"><span class="tok-kw">let</span> psl: <span class="tok-type">str</span> = <span class="tok-str">&quot;&quot;</span><span class="tok-str">&quot;
+// ===BEGIN ICANN DOMAINS===
+com
+co.uk
+jp
+*.kobe.jp
+!city.kobe.jp
+*.ck
+!www.ck
+// ===END ICANN DOMAINS===
+// ===BEGIN PRIVATE DOMAINS===
+github.io
+*.compute.amazonaws.com
+// ===END PRIVATE DOMAINS===
+&quot;</span><span class="tok-str">&quot;&quot;</span>
+
+<span class="tok-kw">let</span> list: public_suffix.List = public_suffix.List.parse_str(psl)?
+
+<span class="tok-kw">if</span> list.domain(<span class="tok-str">&quot;WWW.Example.CO.UK&quot;</span>) is .Some(d) {
+    <span class="tok-kw">assert</span> public_suffix.bytes_eq(d.as_bytes(), <span class="tok-str">&quot;Example.CO.UK&quot;</span>)
+    <span class="tok-kw">assert</span> public_suffix.bytes_eq(d.suffix().as_bytes(), <span class="tok-str">&quot;CO.UK&quot;</span>)
+    <span class="tok-kw">assert</span> public_suffix.bytes_eq(d.root_label(), <span class="tok-str">&quot;Example&quot;</span>)
+    <span class="tok-kw">assert</span> d.is_icann()
+}
+
+<span class="tok-com">// Wildcard + exception precedence (`*.ck` vs `!www.ck`)</span>
+<span class="tok-kw">assert</span> list.domain(<span class="tok-str">&quot;test.ck&quot;</span>).is_none()
+<span class="tok-kw">if</span> list.domain(<span class="tok-str">&quot;www.ck&quot;</span>) is .Some(d) {
+    <span class="tok-kw">assert</span> d.eq_bytes(<span class="tok-str">&quot;www.ck&quot;</span>)
+    <span class="tok-kw">assert</span> d.suffix().eq_bytes(<span class="tok-str">&quot;ck&quot;</span>)
+}
+
+<span class="tok-com">// ICANN-only vs Private isolation</span>
+<span class="tok-kw">if</span> list.domain(<span class="tok-str">&quot;alice.github.io&quot;</span>) is .Some(d) {
+    <span class="tok-kw">assert</span> d.eq_bytes(<span class="tok-str">&quot;alice.github.io&quot;</span>) &amp;&amp; d.is_private()
+}
+<span class="tok-kw">if</span> list.domain_icann(<span class="tok-str">&quot;alice.github.io&quot;</span>) is .Some(d) {
+    <span class="tok-kw">assert</span> d.eq_bytes(<span class="tok-str">&quot;github.io&quot;</span>) &amp;&amp; d.is_icann()
+}</code></pre></div>
+<h3 id="doc-rfc-6265-53-cookie-domain-same-site-protection-budgetmax-heap-allocs-0">RFC 6265 §5.3 Cookie-Domain &amp; Same-Site Protection (<code>@budget(max_heap_allocs: 0)</code>)<a class="heading-anchor" href="#doc-rfc-6265-53-cookie-domain-same-site-protection-budgetmax-heap-allocs-0" aria-label="Link to section">#</a></h3>
+<div class="copy-block"><div class="copy-head"><span class="mono">blood</span><button type="button" class="copy-btn" data-copy="doc-code-3" aria-label="Copy blood snippet">Copy</button></div><pre><code id="doc-code-3"><span class="tok-kw">assert</span> list.is_cookie_domain_allowed(<span class="tok-str">&quot;api.example.co.uk&quot;</span>, <span class="tok-str">&quot;.example.co.uk&quot;</span>)
+<span class="tok-kw">assert</span> !list.is_cookie_domain_allowed(<span class="tok-str">&quot;api.example.co.uk&quot;</span>, <span class="tok-str">&quot;.co.uk&quot;</span>)
+<span class="tok-kw">assert</span> !list.is_cookie_domain_allowed(<span class="tok-str">&quot;alice.github.io&quot;</span>, <span class="tok-str">&quot;github.io&quot;</span>)
+<span class="tok-kw">assert</span> list.is_cookie_domain_allowed(<span class="tok-str">&quot;localhost&quot;</span>, <span class="tok-str">&quot;localhost&quot;</span>)
+
+<span class="tok-kw">assert</span> list.same_site(<span class="tok-str">&quot;a.example.co.uk&quot;</span>, <span class="tok-str">&quot;B.EXAMPLE.CO.UK.&quot;</span>)
+<span class="tok-kw">assert</span> !list.same_site(<span class="tok-str">&quot;alice.github.io&quot;</span>, <span class="tok-str">&quot;bob.github.io&quot;</span>)
+<span class="tok-kw">assert</span> list.same_site_icann(<span class="tok-str">&quot;alice.github.io&quot;</span>, <span class="tok-str">&quot;bob.github.io&quot;</span>)</code></pre></div>
+<h3 id="doc-internationalized-domains-utf-8-rfc-3492-punycode">Internationalized Domains (UTF-8 &amp; RFC 3492 Punycode)<a class="heading-anchor" href="#doc-internationalized-domains-utf-8-rfc-3492-punycode" aria-label="Link to section">#</a></h3>
+<div class="copy-block"><div class="copy-head"><span class="mono">blood</span><button type="button" class="copy-btn" data-copy="doc-code-4" aria-label="Copy blood snippet">Copy</button></div><pre><code id="doc-code-4"><span class="tok-kw">let</span> idn_list: public_suffix.List = public_suffix.List.parse_with_punycode(psl_with_idns)?
+<span class="tok-kw">assert</span> idn_list.domain(<span class="tok-str">&quot;www.食狮.公司.cn&quot;</span>).is_some()
+<span class="tok-kw">assert</span> idn_list.domain(<span class="tok-str">&quot;www.xn--85x722f.xn--55qx5d.cn&quot;</span>).is_some()
+<span class="tok-kw">assert</span> public_suffix.domain_to_ascii(<span class="tok-str">&quot;食狮.中国&quot;</span>)? == <span class="tok-str">&quot;xn--85x722f.xn--fiqs8s&quot;</span>
+<span class="tok-kw">assert</span> public_suffix.domain_to_unicode(<span class="tok-str">&quot;xn--85x722f.xn--fiqs8s&quot;</span>)? == <span class="tok-str">&quot;食狮.中国&quot;</span></code></pre></div>
+<h2 id="doc-parity-coverage-vs-publicsuffix-230-mozilla-psl-spec">Parity &amp; Coverage vs <code>publicsuffix 2.3.0</code> + Mozilla PSL Spec<a class="heading-anchor" href="#doc-parity-coverage-vs-publicsuffix-230-mozilla-psl-spec" aria-label="Link to section">#</a></h2>
+<div class="table-wrap"><table><thead><tr><th>Feature</th><th><code>publicsuffix 2.3.0</code> (<code>psl-types 2.0.11</code>)</th><th>Blood <code>public_suffix</code> <code>0.1.0</code></th><th>Notes</th></tr></thead><tbody><tr><td>Parser (<code>BEGIN/END ICANN</code> &amp; <code>PRIVATE</code>, <code>//</code> comments, whitespace)</td><td>Yes (<code>FromStr</code> / <code>from_bytes</code>)</td><td>Yes (<code>List.parse</code> / <code>parse_str</code> / <code>parse_with</code>)</td><td>Also handles UTF-8 BOM, CRLF, <code>END</code> markers</td></tr><tr><td>Exact, wildcard (<code>*</code>), and exception (<code>!</code>) rules</td><td>Yes</td><td>Yes</td><td>Dedicated O(1) <code>wildcard_child</code> slot</td></tr><tr><td>Implicit <code>*</code> rule for unlisted TLDs</td><td>Yes (<code>is_known() == false</code>, <code>typ() == None</code>)</td><td>Yes</td><td>Exact parity</td></tr><tr><td>Trailing-dot FQDN (<code>example.co.uk.</code>) &amp; <code>.trim()</code></td><td>Yes</td><td>Yes</td><td>Preserves original input slice &amp; case</td></tr><tr><td>Case-insensitive lookup (<code>WWW.Example.CO.UK</code>)</td><td>Optional (<code>feature = &quot;anycase&quot;</code>)</td><td>Built-in zero-alloc</td><td>0 heap allocations per query</td></tr><tr><td>Invalid host rejection (<code>.com</code>, <code>a..b</code>, <code>&quot;&quot;</code>, control chars)</td><td>Caller must pre-filter (see <code>tests/list.rs</code>)</td><td>Built-in (<code>suffix</code>/<code>domain</code>) + <code>suffix_raw</code>/<code>domain_raw</code></td><td>Full Mozilla PSL <code>tests.txt</code> compliance out of the box</td></tr><tr><td>ICANN-only &amp; Private-only queries</td><td>Wrapper types (<code>IcannList</code>, <code>PrivateList</code>)</td><td>Direct methods (<code>suffix_icann</code>, <code>domain_icann</code>, <code>suffix_private</code>, <code>domain_private</code>)</td><td>Consistent section filtering at every label depth</td></tr><tr><td>Punycode / IDN (<code>xn--...</code>)</td><td>Optional (<code>feature = &quot;punycode&quot;</code> via <code>idna</code>)</td><td>Built-in RFC 3492 (<code>ParseOptions.with_punycode()</code>)</td><td>Zero external dependencies</td></tr><tr><td>High-level helpers (<code>is_public_suffix</code>, <code>same_site</code>, RFC 6265 cookies)</td><td>Not included</td><td>Built-in (<code>@budget(max_heap_allocs: 0)</code>)</td><td>Closes HTTP cookie jar multi-label PSL gap</td></tr><tr><td>Data structure &amp; allocation footprint</td><td>Per-node <code>HashMap</code> + per-label <code>String</code></td><td>Flat 3-buffer arena (<code>Vec&lt;TrieNode&gt;</code>, <code>Vec&lt;EdgeSlot&gt;</code>, <code>Vec&lt;u8&gt;</code>)</td><td>0 rehashes on typical PSL corpora, 0 allocs/query</td></tr><tr><td>Freestanding <code>wasm32-unknown-unknown</code></td><td>With <code>default-features = false</code></td><td>Always (<code>caps: []</code>, <code>0 unsafe</code>, <code>0</code> host imports)</td><td>Native + WASM32 + BIR VM</td></tr></tbody></table></div>
+<h2 id="doc-limitations">Limitations<a class="heading-anchor" href="#doc-limitations" aria-label="Link to section">#</a></h2>
+<ul><li><strong>Sans-I/O &amp; no bundled list data (<code>caps: []</code>):</strong> By design this package ships no embedded snapshot of <code>public_suffix_list.dat</code> (which changes frequently and adds ~230 KiB to every binary) and performs no HTTP/filesystem I/O. Applications embed or fetch <code>public_suffix_list.dat</code> and pass its bytes to <code>List.parse</code> or <code>List.parse_with_punycode</code>.</li><li><strong>Full UTS #46 IDNA mapping:</strong> <code>punycode.blood</code> implements RFC 3492 Bootstring encoding/decoding with ASCII and Latin-1 case folding; full Unicode UTS #46 normalization/mapping tables (e.g., <code>ß</code> -&gt; <code>ss</code>, fullwidth dots) are out of scope for v0.1.0 and callers needing full UTS #46 preprocessing should normalize hostnames before lookup.</li></ul>
+<h2 id="doc-verification">Verification<a class="heading-anchor" href="#doc-verification" aria-label="Link to section">#</a></h2>
+<div class="copy-block"><div class="copy-head"><span class="mono">bash</span><button type="button" class="copy-btn" data-copy="doc-code-5" aria-label="Copy bash snippet">Copy</button></div><pre><code id="doc-code-5"><span class="tok-kw">blood</span> <span class="tok-kw">check</span>
+<span class="tok-kw">blood</span> <span class="tok-kw">lint</span>
+<span class="tok-kw">blood</span> <span class="tok-kw">test</span> --engine vm
+<span class="tok-kw">blood</span> <span class="tok-kw">test</span> --engine native</code></pre></div>
+<h2 id="doc-benchmarks-blood-v0026-pkg-v010-vs-rust-1101">Benchmarks (Blood <code>v0.0.26</code> / pkg <code>v0.1.0</code> vs Rust <code>1.101</code>)<a class="heading-anchor" href="#doc-benchmarks-blood-v0026-pkg-v010-vs-rust-1101" aria-label="Link to section">#</a></h2>
+<p>Measured on Linux x86_64 (AMD Ryzen 9 9950X3D, Ubuntu 24.04 Docker, Clang 18.1.3, LLD/<code>wasm-ld</code> 18.1.3, <code>rustc 1.101.0</code>, Node.js v22.24.0 V8, <code>wasm-opt</code> 108, <code>gzip -9 -n</code>) against <code>publicsuffix</code> 2.3.0 using identical fixtures, identical FNV-1a 64-bit output checksums (<code>13574140159212658584</code>), ABBA interleaving, and <code>5×</code> liveness gates. Full harness and all 250 libraries: <a href="../benchmarks/"><code>Blood-Libs/benchmarks</code></a>.</p>
+<p><strong>Workload:</strong> 247-public-suffix Benchmark Workload (Mozilla PSL Parsing &amp; 4,000-Host Suffix/eTLD+1 Lookups)</p>
+<div class="table-wrap"><table><thead><tr><th>Metric</th><th class="num">Blood <code>v0.0.26</code> (<code>0 unsafe</code>)</th><th class="num">Rust <code>1.101</code> (<code>lto=fat</code>)</th><th>Comparison</th></tr></thead><tbody><tr><td><strong>Native x86_64 speed</strong> (median, 15 ABBA)</td><td class="num">0.786 ms/call</td><td class="num">1.342 ms/call</td><td><strong>Blood 1.71× faster</strong></td></tr><tr><td><strong>Native Peak RSS</strong> (<code>/usr/bin/time -v</code>)</td><td class="num">1856 KiB</td><td class="num">2700 KiB</td><td>-31%</td></tr><tr><td><strong>Native ELF binary</strong> (stripped release)</td><td class="num">154.0 KiB</td><td class="num">323.7 KiB</td><td>-52%</td></tr><tr><td><strong>Release build time</strong> (cold)</td><td class="num">2.2s</td><td class="num">2.5s</td><td>1.1× faster Blood build</td></tr><tr><td><strong>WASM32 speed</strong> (Node V8, 0 host imports)</td><td class="num">0.908 ms/call</td><td class="num">1.658 ms/call</td><td><strong>Blood 1.82× faster</strong></td></tr><tr><td><strong>WASM32 <code>speed</code> size</strong> (raw / <code>gzip -9 -n</code>)</td><td class="num">18.6 KiB / <strong>8.2 KiB</strong></td><td class="num">51.2 KiB / 21.6 KiB</td><td>-62% gzip</td></tr><tr><td><strong>WASM32 <code>size + wasm-opt -Oz</code></strong> (raw / gz)</td><td class="num">11.5 KiB / <strong>6.2 KiB</strong></td><td class="num">42.9 KiB / 20.2 KiB</td><td>-69% gzip</td></tr><tr><td><strong>Native LLVM test suite</strong> (<code>--engine native</code>)</td><td class="num"><code>ok listed=0 picked=51 executed=51 passed=51 failed=0 skipped=0 refused=0</code> (0.88s)</td><td class="num">—</td><td>0 failed, 0 refused</td></tr></tbody></table></div>
+<blockquote><p><strong>Honest note:</strong> <strong>Blood is 1.71× faster natively</strong> (<code>0.786 ms</code> vs <code>1.342 ms</code>) and <strong>Blood is 1.82× faster in WASM32</strong> (-69% <code>Oz</code> gz), with <code>0 unsafe</code>, <code>caps: []</code>, -52% native ELF, and -31% Peak RSS.</p></blockquote>
+<h2 id="doc-license">License<a class="heading-anchor" href="#doc-license" aria-label="Link to section">#</a></h2>
+<p>Licensed under the <strong>Apache License, Version 2.0</strong> (see <a href="https://github.com/Blood-Libs/public-suffix/blob/main/LICENSE" rel="noopener"><code>LICENSE</code></a> and <a href="https://github.com/Blood-Libs/public-suffix/blob/main/NOTICE.md" rel="noopener"><code>NOTICE.md</code></a>).</p></div>
+      </section>
+
+      
+    <section class="section" id="api">
+      <h2>API &amp; Modules</h2>
+      <p class="section-lead">8 Blood files, 3,534 LOC, 19 public functions, and 10 public types/constants extracted directly from <span class="mono">main</span>.</p>
+      
+      <div class="toolbar">
+        <div class="field field-search">
+          <label for="mod-search">Filter modules and symbols</label>
+          <input id="mod-search" class="input" type="search" placeholder="Search file path, pub fn, struct, enum..." autocomplete="off">
+        </div>
+      </div>
+      <div class="results-bar">
+        <span id="mod-count">Showing 7 of 7 files</span>
+      </div>
+      <div class="module-list" id="mod-list">
+        <details class="module-row" data-search="error.blood pub fn section_code(opt: option&lt;sectiontype&gt;) -&gt; u8 pub fn ascii_lower(b: u8) -&gt; u8 pub fn is_ascii_ws(b: u8) -&gt; bool pub fn strip_trailing_dot(bytes: [u8]) -&gt; [u8] from pub fn bytes_eq(a: [u8], b: [u8]) -&gt; bool pub fn bytes_eq_ci(a: [u8], b: [u8]) -&gt; bool pub fn bytes_eq_ignore_dot(a: [u8], b: [u8], case_insensitive: bool) -&gt; bool pub fn validate_utf8_offset(data: [u8]) -&gt; option&lt;u64&gt; pub fn is_valid_host(name: [u8]) -&gt; bool pub fn slice_contains(haystack: [u8], start: u64, end: u64, needle: [u8]) -&gt; bool pub fn bytes_to_str(bytes: [u8]) -&gt; str fails pub const list_url pub enum pslerror pub enum sectiontype pub enum sectionfilter pub struct parseoptions"><summary><span class="mod-file">error.blood</span><span class="mod-meta mod-hide-sm">381 LOC</span><span class="mod-meta mod-hide-sm">5 types</span><span class="mod-meta">11 pub fn</span></summary><div class="mod-body"><p class="mod-group-label">Public types & constants</p><ul class="mod-sig-list"><li><span class="tok-kw">pub</span> <span class="tok-kw">const</span> LIST_URL</li><li><span class="tok-kw">pub</span> <span class="tok-kw">enum</span> PslError</li><li><span class="tok-kw">pub</span> <span class="tok-kw">enum</span> SectionType</li><li><span class="tok-kw">pub</span> <span class="tok-kw">enum</span> SectionFilter</li><li><span class="tok-kw">pub</span> <span class="tok-kw">struct</span> ParseOptions</li></ul><p class="mod-group-label">Public functions</p><ul class="mod-sig-list"><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> section_code(opt: <span class="tok-type">Option</span>&lt;SectionType&gt;) -&gt; <span class="tok-type">u8</span></li><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> ascii_lower(b: <span class="tok-type">u8</span>) -&gt; <span class="tok-type">u8</span></li><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> is_ascii_ws(b: <span class="tok-type">u8</span>) -&gt; <span class="tok-type">bool</span></li><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> strip_trailing_dot(bytes: [<span class="tok-type">u8</span>]) -&gt; [<span class="tok-type">u8</span>] from</li><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> bytes_eq(a: [<span class="tok-type">u8</span>], b: [<span class="tok-type">u8</span>]) -&gt; <span class="tok-type">bool</span></li><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> bytes_eq_ci(a: [<span class="tok-type">u8</span>], b: [<span class="tok-type">u8</span>]) -&gt; <span class="tok-type">bool</span></li><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> bytes_eq_ignore_dot(a: [<span class="tok-type">u8</span>], b: [<span class="tok-type">u8</span>], case_insensitive: <span class="tok-type">bool</span>) -&gt; <span class="tok-type">bool</span></li><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> validate_utf8_offset(data: [<span class="tok-type">u8</span>]) -&gt; <span class="tok-type">Option</span>&lt;<span class="tok-type">u64</span>&gt;</li><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> is_valid_host(name: [<span class="tok-type">u8</span>]) -&gt; <span class="tok-type">bool</span></li><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> slice_contains(haystack: [<span class="tok-type">u8</span>], start: <span class="tok-type">u64</span>, end: <span class="tok-type">u64</span>, needle: [<span class="tok-type">u8</span>]) -&gt; <span class="tok-type">bool</span></li><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> bytes_to_str(bytes: [<span class="tok-type">u8</span>]) -&gt; <span class="tok-type">str</span> <span class="tok-kw">fails</span></li></ul><p style="margin:0.75rem 0 0;font-size:0.8125rem;"><a href="https://github.com/Blood-Libs/public-suffix/blob/main/error.blood" rel="noopener">View error.blood on GitHub</a></p></div></details><details class="module-row" data-search="helpers.blood  "><summary><span class="mod-file">helpers.blood</span><span class="mod-meta mod-hide-sm">213 LOC</span><span class="mod-meta mod-hide-sm">0 types</span><span class="mod-meta">0 pub fn</span></summary><div class="mod-body"><p class="mod-group-label">Internal or re-export module. Inspect full source on GitHub.</p><p style="margin:0.75rem 0 0;font-size:0.8125rem;"><a href="https://github.com/Blood-Libs/public-suffix/blob/main/helpers.blood" rel="noopener">View helpers.blood on GitHub</a></p></div></details><details class="module-row" data-search="list.blood  pub struct list"><summary><span class="mod-file">list.blood</span><span class="mod-meta mod-hide-sm">791 LOC</span><span class="mod-meta mod-hide-sm">1 types</span><span class="mod-meta">0 pub fn</span></summary><div class="mod-body"><p class="mod-group-label">Public types & constants</p><ul class="mod-sig-list"><li><span class="tok-kw">pub</span> <span class="tok-kw">struct</span> List</li></ul><p style="margin:0.75rem 0 0;font-size:0.8125rem;"><a href="https://github.com/Blood-Libs/public-suffix/blob/main/list.blood" rel="noopener">View list.blood on GitHub</a></p></div></details><details class="module-row" data-search="punycode.blood pub fn has_non_ascii(bytes: [u8]) -&gt; bool pub fn punycode_encode(label: [u8], mut out: vec&lt;u8&gt;) -&gt; bool pub fn punycode_decode(input: [u8], mut out: vec&lt;u8&gt;) -&gt; bool pub fn label_to_ascii(label: [u8], mut out: vec&lt;u8&gt;) -&gt; bool pub fn label_to_unicode(label: [u8], mut out: vec&lt;u8&gt;) -&gt; bool pub fn domain_to_ascii_into(domain: [u8], mut out: vec&lt;u8&gt;) -&gt; bool pub fn domain_to_ascii(domain: [u8]) -&gt; str fails pub fn domain_to_unicode(domain: [u8]) -&gt; str fails "><summary><span class="mod-file">punycode.blood</span><span class="mod-meta mod-hide-sm">461 LOC</span><span class="mod-meta mod-hide-sm">0 types</span><span class="mod-meta">8 pub fn</span></summary><div class="mod-body"><p class="mod-group-label">Public functions</p><ul class="mod-sig-list"><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> has_non_ascii(bytes: [<span class="tok-type">u8</span>]) -&gt; <span class="tok-type">bool</span></li><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> punycode_encode(label: [<span class="tok-type">u8</span>], <span class="tok-kw">mut</span> out: <span class="tok-type">Vec</span>&lt;<span class="tok-type">u8</span>&gt;) -&gt; <span class="tok-type">bool</span></li><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> punycode_decode(input: [<span class="tok-type">u8</span>], <span class="tok-kw">mut</span> out: <span class="tok-type">Vec</span>&lt;<span class="tok-type">u8</span>&gt;) -&gt; <span class="tok-type">bool</span></li><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> label_to_ascii(label: [<span class="tok-type">u8</span>], <span class="tok-kw">mut</span> out: <span class="tok-type">Vec</span>&lt;<span class="tok-type">u8</span>&gt;) -&gt; <span class="tok-type">bool</span></li><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> label_to_unicode(label: [<span class="tok-type">u8</span>], <span class="tok-kw">mut</span> out: <span class="tok-type">Vec</span>&lt;<span class="tok-type">u8</span>&gt;) -&gt; <span class="tok-type">bool</span></li><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> domain_to_ascii_into(domain: [<span class="tok-type">u8</span>], <span class="tok-kw">mut</span> out: <span class="tok-type">Vec</span>&lt;<span class="tok-type">u8</span>&gt;) -&gt; <span class="tok-type">bool</span></li><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> domain_to_ascii(domain: [<span class="tok-type">u8</span>]) -&gt; <span class="tok-type">str</span> <span class="tok-kw">fails</span></li><li><span class="tok-kw">pub</span> <span class="tok-kw">fn</span> domain_to_unicode(domain: [<span class="tok-type">u8</span>]) -&gt; <span class="tok-type">str</span> <span class="tok-kw">fails</span></li></ul><p style="margin:0.75rem 0 0;font-size:0.8125rem;"><a href="https://github.com/Blood-Libs/public-suffix/blob/main/punycode.blood" rel="noopener">View punycode.blood on GitHub</a></p></div></details><details class="module-row" data-search="types.blood  pub struct suffixinfo pub struct suffix pub struct domain pub struct liststats"><summary><span class="mod-file">types.blood</span><span class="mod-meta mod-hide-sm">214 LOC</span><span class="mod-meta mod-hide-sm">4 types</span><span class="mod-meta">0 pub fn</span></summary><div class="mod-body"><p class="mod-group-label">Public types & constants</p><ul class="mod-sig-list"><li><span class="tok-kw">pub</span> <span class="tok-kw">struct</span> SuffixInfo</li><li><span class="tok-kw">pub</span> <span class="tok-kw">struct</span> Suffix</li><li><span class="tok-kw">pub</span> <span class="tok-kw">struct</span> Domain</li><li><span class="tok-kw">pub</span> <span class="tok-kw">struct</span> ListStats</li></ul><p style="margin:0.75rem 0 0;font-size:0.8125rem;"><a href="https://github.com/Blood-Libs/public-suffix/blob/main/types.blood" rel="noopener">View types.blood on GitHub</a></p></div></details><details class="module-row" data-search="property_tests.blood test suite"><summary><span class="mod-file">property_tests.blood</span><span class="mod-meta mod-hide-sm">392 LOC</span><span class="mod-meta mod-hide-sm">Test suite</span><span class="mod-meta">0 tests</span></summary><div class="mod-body"><p style="margin:0;font-size:0.8125rem;">Verification test file. <a href="https://github.com/Blood-Libs/public-suffix/blob/main/property_tests.blood" rel="noopener">View property_tests.blood on GitHub</a></p></div></details><details class="module-row" data-search="psl_tests.blood test suite"><summary><span class="mod-file">psl_tests.blood</span><span class="mod-meta mod-hide-sm">1082 LOC</span><span class="mod-meta mod-hide-sm">Test suite</span><span class="mod-meta">0 tests</span></summary><div class="mod-body"><p style="margin:0;font-size:0.8125rem;">Verification test file. <a href="https://github.com/Blood-Libs/public-suffix/blob/main/psl_tests.blood" rel="noopener">View psl_tests.blood on GitHub</a></p></div></details>
+      </div>
+    </section>
+
+      
+        <section class="section" id="changelog">
+          <h2>Changelog</h2>
+          <div class="prose"><p>All notable changes to <code>public_suffix</code> (<code>Blood-Libs/public-suffix</code>) will be documented in this file.</p>
+<h2 id="chg-010---2026-12-31">[0.1.0] - 2026-12-31<a class="heading-anchor" href="#chg-010---2026-12-31" aria-label="Link to section">#</a></h2>
+<h3 id="chg-added">Added<a class="heading-anchor" href="#chg-added" aria-label="Link to section">#</a></h3>
+<ul><li><strong>Errors, Options &amp; Zero-Alloc Byte Helpers (<code>error.blood</code>):</strong></li><li><code>@derive(Copy, Eq, Show)</code> <code>PslError</code> (<code>EmptyLabel</code>, <code>ExceptionAtFirstLabel</code>, <code>InvalidList</code>, <code>InvalidRule</code>, <code>ListNotUtf8Encoded</code>), <code>SectionType</code> (<code>Icann</code>, <code>Private</code>), <code>SectionFilter</code> (<code>All</code>, <code>IcannOnly</code>, <code>PrivateOnly</code>), and <code>ParseOptions</code> presets (<code>standard()</code>, <code>with_punycode()</code>, <code>raw_icann()</code>, <code>raw_private()</code>).</li><li>8-byte SWAR UTF-8 validator (<code>validate_utf8_offset</code>), zero-allocation hostname validator (<code>is_valid_host</code>), ASCII case-folding (<code>ascii_lower</code>), and dot-ignoring byte comparators.</li><li><strong>Borrowed Zero-Alloc Result Types (<code>types.blood</code>):</strong></li><li><code>@derive(Copy)</code> <code>SuffixInfo</code>, <code>Suffix</code> (24 bytes), <code>Domain</code> (40 bytes), and <code>ListStats</code> returning raw slices directly from the caller&#x27;s input hostname (<code>from { name }</code>) with <code>.trim()</code>, <code>.root_label()</code>, <code>.is_fqdn()</code>, <code>.typ()</code>, <code>.is_known()</code>, <code>.is_icann()</code>, <code>.is_private()</code>, <code>.eq_bytes()</code>, <code>.eq_ci()</code>, and <code>.to_str()</code>.</li><li><strong>Flat-Arena Reversed-Label Trie &amp; PSL Parser (<code>list.blood</code>):</strong></li><li>3-allocation contiguous representation (<code>Vec&lt;TrieNode&gt;</code> 16 B/node, <code>Vec&lt;EdgeSlot&gt;</code> 16 B/slot flat open-addressing hash table, contiguous lowercase <code>Vec&lt;u8&gt;</code> label pool) with O(1) <code>wildcard_child</code> links.</li><li>Full Mozilla PSL parser (<code>List.parse</code>, <code>List.parse_str</code>, <code>List.parse_with</code>, <code>List.parse_with_punycode</code>, <code>List.add_rule</code>) handling <code>BEGIN/END ICANN DOMAINS</code> and <code>BEGIN/END PRIVATE DOMAINS</code>, comments, CRLF, UTF-8 BOMs, exact rules, wildcards <code>*</code>, and exceptions <code>!</code>.</li><li>Zero-allocation lookups (<code>suffix</code>, <code>domain</code>, <code>suffix_icann</code>, <code>domain_icann</code>, <code>suffix_private</code>, <code>domain_private</code>, <code>suffix_raw</code>, <code>domain_raw</code>, <code>find_info</code>) verified at <code>@budget(max_heap_allocs: 0)</code>.</li><li><strong>RFC 3492 Punycode Codec (<code>punycode.blood</code>):</strong></li><li>Pure Blood Bootstring encoder and decoder (<code>punycode_encode</code>, <code>punycode_decode</code>, <code>label_to_ascii</code>, <code>label_to_unicode</code>, <code>domain_to_ascii</code>, <code>domain_to_unicode</code>) enabling transparent lookup of <code>xn--...</code> internationalized suffixes without external dependencies.</li><li><strong>High-Level Zero-Alloc Helpers (<code>helpers.blood</code>):</strong></li><li><code>is_public_suffix</code>, <code>is_known_public_suffix</code>, <code>is_icann_public_suffix</code>, <code>is_registrable_domain</code>, <code>same_site</code>, <code>same_site_icann</code>, and RFC 6265 §5.3 + PSL <code>is_cookie_domain_allowed</code> / <code>is_cookie_domain_allowed_icann</code>.</li><li><strong>Verification Suite (<code>psl_tests.blood</code>, <code>property_tests.blood</code>):</strong></li><li>51 BIR VM tests covering all official Mozilla PSL <code>tests.txt</code> vectors, upstream <code>publicsuffix 2.3.0</code> parity, RFC 3492 test vectors, RFC 6265 cookie-domain security rules, flat edge-table rehash stress, 4 <code>@budget(max_heap_allocs: 0)</code> proofs, 5 <code>std.Tape</code> algebraic property suites, and 2 arbitrary-byte zero-trap fuzz tests.</li></ul></div>
+        </section>
+
+      <section class="section" id="related">
+        <h2>Related Packages</h2>
+        <p class="section-lead">Category: Web, HTTP &amp; Email. Topics: blood, blood-lang, cookies, dns, psl, public-suffix, punycode, wasm32, zero-alloc, zero-unsafe.</p>
+        <div class="related-grid"><a class="pkg-card" href="../whatwg-url/"><div class="pkg-card-top"><span class="pkg-name">whatwg-url</span><span class="pkg-ver">v0.2.0</span></div><p class="pkg-desc">WHATWG URL Living Standard, QueryPairs, percent-encoding, and IDNA/Punycode (100% WPT)</p></a><a class="pkg-card" href="../dns-wire/"><div class="pkg-card-top"><span class="pkg-name">dns-wire</span><span class="pkg-ver">v0.1.0</span></div><p class="pkg-desc">RFC 1035 / EDNS0 / DNSSEC / SVCB / DoH binary DNS wire parser, name-compressing encoder, and Zonefile parser</p></a><a class="pkg-card" href="../rdap-wire/"><div class="pkg-card-top"><span class="pkg-name">rdap-wire</span><span class="pkg-ver">v0.1.0</span></div><p class="pkg-desc">RFC 9083/9082 ICANN RDAP &amp; RFC 7095 jCard codec: single-pass SIMD typed JSON parser, zero-alloc RdapSummaryScanner, CIDR0, SecureDNS, validator &amp; RdapWriter</p></a><a class="pkg-card" href="../resolv-conf/"><div class="pkg-card-top"><span class="pkg-name">resolv-conf</span><span class="pkg-ver">v0.1.0</span></div><p class="pkg-desc">POSIX/Linux /etc/resolv.conf DNS resolver config codec: strict IPv4/IPv6+scope parsers, RFC 5952 formatter, all 18 glibc/OpenBSD options, writer &amp; zero-alloc stream</p></a><a class="pkg-card" href="../mail-parser/"><div class="pkg-card-top"><span class="pkg-name">mail-parser</span><span class="pkg-ver">v0.2.4</span></div><p class="pkg-desc">Fault-tolerant RFC 5322 / MIME / Multipart email parser</p></a><a class="pkg-card" href="../web-feeds/"><div class="pkg-card-top"><span class="pkg-name">web-feeds</span><span class="pkg-ver">v0.2.0</span></div><p class="pkg-desc">RSS/Atom/JSON Feed parser, RFC 9309 robots.txt, and Sitemap XML kit</p></a></div>
+        <nav class="pager" aria-label="Adjacent packages"><a href="../cobs-framing/"><span class="pager-dir">Previous package</span><span class="pager-name">cobs-framing</span></a><a class="next" href="../oci-spec/"><span class="pager-dir">Next package</span><span class="pager-name">oci-spec</span></a></nav>
+      </section>
+    </div>
+    
+  </main>
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div>
+        <strong>Blood-Libs</strong>: pure Blood (<span class="mono">caps: []</span>, 0 unsafe, freestanding <span class="mono">wasm32-unknown-unknown</span>) libraries.
+        <br>Updated 2027-01-01. Package license: Apache-2.0.
+      </div>
+      <div class="footer-links">
+        <a href="../">Catalog</a>
+        <a href="../benchmarks/" >Benchmarks</a>
+        <a href="./llms.txt">llms.txt</a>
+        <a href="https://github.com/Blood-Libs" rel="noopener">GitHub Org</a>
+      </div>
+    </div>
+  </footer>
+  <script src="./app.js" defer></script>
+</body>
+</html>
