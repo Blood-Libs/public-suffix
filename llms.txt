@@ -24,3 +24,6 @@
 - `list.blood` (791 LOC, 0 pub fn, 1 pub types)
 - `punycode.blood` (461 LOC, 8 pub fn, 0 pub types)
 - `types.blood` (214 LOC, 0 pub fn, 4 pub types)
+
+## Funding & Maintenance
+Blood-Libs is maintained and sponsored by Nerd Ofertas (https://nerdofertas.com/sobre, https://nerdofertas.com/).
